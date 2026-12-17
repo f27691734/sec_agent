@@ -118,6 +118,47 @@ def parse_document(files, name, default, validate):
         raise ArchiveError(f"{name} 字段格式与审计结果不符。") from exc
 
 
+# 六阶段审计导读（仅供学习）
+# 以下描述外部 Skill 如何形成报告。下方 imported_report 从已有文件开始读取，
+# 不会启动六阶段审计。源码上传走 review.py 的规范审查，两条路径相互独立。
+# 可对照 tests/test_report_import.py 中的 sample() 阅读，不需要运行模型。
+#
+# 第一阶段　确定范围，理解架构
+# 输入是本次授权的源码快照、审计档位和可选的已有威胁模型。
+# run-metadata.json 记录版本和范围，architecture.md 描述系统、角色、模块及边界。
+# coverage-ledger.json 列出计划检查的单元，standards-results.jsonl 列出文本行区间。
+# 架构文档回答“系统如何组成”。只有计划，还不能据此认定任何单元已完成。
+#
+# 第二阶段　记录检查结果和覆盖缺口
+# 审查者在同一次阅读中分别记录候选问题和十条企业规范的判断，主 Agent 汇总。
+# 台账按单元记录实际读过的路径和未决事项，规范记录按文件、行区间和条款统计。
+# 例如一个 420 行的文本文件分为 1–400 和 401–420 两段，共应有 20 项条款判断。
+# 如果后一段只回答了 9 项，已回答 19/20，完成检查的行数仍为 400/420。
+# 某项规范偏差即使没有对应的候选问题，仍应保留。
+#
+# 第三阶段　独立复核候选问题
+# 另一位审查者核对原始证据和反证。fingerprint 用于识别同一问题，避免重复计数。
+# 源码足以支持结论时记 static_confirmed 并评级。关键部署事实缺失时记
+# needs_validation 并在 blockers 中列明缺口。证据推翻候选时记 rejected 和 reason。
+# 存在偏差或缺失事实的规范记录也需要独立复核，即使候选问题数为零。
+#
+# 第四阶段　整理结构化结果
+# findings.json 是问题数组，按 verdict 使用不同字段，规范偏差仍留在 JSONL。
+# 原审计端核对源码位置、问题记录和覆盖台账。导入端只能检查提交文件中的数据，
+# 例如字段类型、路径顺序、等级和指纹是否重复，无法证明原始源码与证据一致。
+#
+# 第五阶段　复核最终记录
+# 第三阶段关心“结论是否成立”，此处还要核对“写进最终文件的内容是否准确”。
+# 例如待验证项不能被汇总成高危。若结论发生实质变化，应重新复核并校验相关记录。
+# quick 合并两次复核，standard 和 deep 分开进行。页面上的人工确认是独立的后续操作，
+# review_status 不会改写导入时的 verdict，也不能补齐缺失的独立复核。
+#
+# 第六阶段　生成报告并说明限制
+# REPORT.md 汇总等级、规范偏差和覆盖缺口，FINDINGS-DETAIL.md 收录静态确认详情，
+# NEEDS-VALIDATION.md 列明待验证项。即使 findings.json 为空，也要单独查看覆盖情况。
+# 本工程用结构化文件生成看板，架构页单独读取 architecture.md，原件可独立下载。
+# 导入示例中三条记录各属一种结论，页面显示发现问题 2 个、静态确认 1 个、
+# 待验证 1 个、已排除 1 个。初次导入时人工确认为 0，规范偏差另计。
 def imported_report(files: dict[str, bytes]) -> dict:
     """Normalize an existing run without reading a repository or calling a scanner."""
     records = parse_document(files, "findings.json", b"", FINDINGS.validate_python)
