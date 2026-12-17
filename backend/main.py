@@ -1,10 +1,13 @@
 import hashlib
 import io
 import json
+import logging
 import os
+import shutil
 import sqlite3
 import tempfile
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from typing import Literal
@@ -16,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StrictBool
 from starlette.concurrency import run_in_threadpool
 
-from . import dashboard, threat
+from . import dashboard, review, threat
 from .archive import ARCHIVE_SUFFIXES, REPORT_FILES, REPORT_LIMIT, UPLOAD_LIMIT, ArchiveError, report_files, unpack
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +30,8 @@ if RETENTION_DAYS < 0:
     raise ValueError("AUDIT_RETENTION_DAYS must be non-negative")
 PHASES = ("架构与范围", "覆盖与规范", "候选复核", "结果整理", "记录复核", "报告交付")
 Profile = Literal["quick", "standard", "deep"]
+ACTIVE = ("queued", "running")
+MAX_ACTIVE = 4
 
 
 def connection():
@@ -67,14 +72,24 @@ async def lifespan(app: FastAPI):
         # Old scan_mode values on policy jobs were labels only. Never relabel those as six-phase runs.
         db.execute("""UPDATE jobs SET mode='audit', result_sha=sha256
                       WHERE mode IS NULL AND id IN (SELECT job_id FROM import_counts)""")
+        db.execute("""UPDATE jobs SET mode='codeagent'
+                      WHERE mode IS NULL AND id IN (SELECT job_id FROM codeagent_counts)""")
+        db.execute("""UPDATE jobs SET status='failed',stage='任务中断',error='服务已重启，请重新上传软件包。'
+                      WHERE mode='codeagent' AND status IN ('queued','running')""")
         purge_expired(db)
-    yield
+    for path in (DATA / "jobs").glob("codeagent-*"):
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="controls") as executor:
+        app.state.executor = executor
+        yield
 
 
 def purge_expired(db):
     if not RETENTION_DAYS:
         return
-    db.execute("DELETE FROM jobs WHERE mode IS NOT NULL AND julianday(created_at) < julianday('now', ?)",
+    db.execute("DELETE FROM jobs WHERE mode IS NOT NULL AND status NOT IN ('queued','running') "
+               "AND julianday(created_at) < julianday('now', ?)",
                (f"-{RETENTION_DAYS} days",))
 
 
@@ -107,7 +122,13 @@ def get_job(key: str, db=None) -> dict:
 
 @app.get("/api/health")
 def health():
-    return {"modes": ["audit", "threat"], "audit_execution": "manual", "phases": PHASES,
+    modes = ["audit", "threat"]
+    enabled = review.RUNTIME == "codeagent"
+    if enabled:
+        modes.append("codeagent")
+    reason = review.unavailable()
+    return {"modes": modes, "audit_execution": "manual", "phases": PHASES,
+            "codeagent": {"enabled": enabled, "ready": reason is None, "reason": reason},
             "upload_limit_bytes": UPLOAD_LIMIT, "report_limit_bytes": REPORT_LIMIT,
             "retention_days": RETENTION_DAYS}
 
@@ -155,11 +176,64 @@ def register(folder: Path, name: str, size: int, sha: str, mode: str, profile: s
     return get_job(key)
 
 
-@app.post("/api/audits", status_code=201)
-async def upload(request: Request, filename: str = Query(min_length=1, max_length=200),
-                 mode: Literal["audit", "threat"] | None = None, profile: Profile | None = None,
+def execute_controls(key: str, workspace: Path, name: str):
+    def update(stage):
+        with connection() as db, db:
+            db.execute("UPDATE jobs SET status='running', stage=? WHERE id=?", (stage, key))
+
+    def publish(snapshot):
+        with connection() as db, db:
+            db.execute("UPDATE jobs SET report=? WHERE id=? AND status='running'",
+                       (json.dumps(snapshot, ensure_ascii=False), key))
+
+    try:
+        result = review.review(workspace, name, update, publish=publish)
+        partial = result["gaps"] or result["status_counts"].get("INSUFFICIENT_EVIDENCE")
+        with connection() as db, db:
+            db.execute("UPDATE jobs SET status=?,stage='报告已生成',report=? WHERE id=?",
+                       ("partial" if partial else "completed", json.dumps(result, ensure_ascii=False), key))
+            dashboard.record(db, key, result)
+        return
+    except (ArchiveError, review.ReviewError) as exc:
+        reason = str(exc)
+    except Exception:
+        logging.getLogger(__name__).exception("CodeAgent task %s failed", key)
+        reason = "规范审查发生内部错误。"
+    finally:
+        shutil.rmtree(workspace, ignore_errors=True)
+    with connection() as db, db:
+        db.execute("UPDATE jobs SET status='failed',stage='审查失败',error=? WHERE id=?", (reason, key))
+
+
+def enqueue_controls(folder: Path, name: str, size: int, sha: str):
+    key = str(uuid4())
+    workspace = DATA / "jobs" / ("codeagent-" + key)
+    with connection() as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        active = db.execute("SELECT count(*) FROM jobs WHERE mode='codeagent' AND status IN ('queued','running')")
+        if active.fetchone()[0] >= MAX_ACTIVE:
+            raise HTTPException(429, "CodeAgent 审查队列已满，请稍后再试。")
+        db.execute("""INSERT INTO jobs(id,name,bytes,sha256,mode,status,stage)
+                      VALUES (?,?,?,?,'codeagent','queued','等待 CodeAgent 规范审查')""", (key, name, size, sha))
+        job = get_job(key, db)
+    try:
+        # Move only the completed upload. The request's temporary directory is released immediately.
+        workspace.mkdir(mode=0o700)
+        (folder / "upload").rename(workspace / "upload")
+        app.state.executor.submit(execute_controls, key, workspace, name)
+    except Exception:
+        shutil.rmtree(workspace, ignore_errors=True)
+        with connection() as db, db:
+            db.execute("DELETE FROM jobs WHERE id=?", (key,))
+        raise
+    return job
+
+
+@app.post("/api/audits", status_code=201, responses={202: {"description": "CodeAgent 规范审查已入队"}})
+async def upload(request: Request, response: Response, filename: str = Query(min_length=1, max_length=200),
+                 mode: Literal["audit", "threat", "codeagent"] | None = None, profile: Profile | None = None,
                  scan_mode: Literal["quick", "standard", "deep", "threat"] | None = None):
-    """登记六阶段项目或创建威胁模型草稿。兼容旧客户端的单个 scan_mode 参数。"""
+    """登记六阶段项目、创建威胁模型草稿或显式提交 CodeAgent 规范审查。"""
     if any(len(request.query_params.getlist(k)) > 1 for k in ("mode", "profile", "scan_mode", "filename")):
         raise HTTPException(422, "请勿重复传递参数。")
     if scan_mode:
@@ -172,6 +246,8 @@ async def upload(request: Request, filename: str = Query(min_length=1, max_lengt
     mode = mode or "audit"
     if mode == "threat" and profile:
         raise HTTPException(422, "威胁建模没有审计档位。")
+    if mode == "codeagent" and profile:
+        raise HTTPException(422, "CodeAgent 规范审查没有审计档位。")
     if mode == "audit":
         profile = profile or "standard"
     if not filename.lower().endswith(ARCHIVE_SUFFIXES) or not filename.isprintable() or any(
@@ -179,6 +255,9 @@ async def upload(request: Request, filename: str = Query(min_length=1, max_lengt
         raise HTTPException(415, "请选择 ZIP、TAR、TAR.GZ 或 TGZ 文件。")
     if request.headers.get("content-type", "").split(";")[0] != "application/octet-stream":
         raise HTTPException(415, "请使用 application/octet-stream。")
+    if mode == "codeagent":
+        if reason := await run_in_threadpool(review.unavailable):
+            raise HTTPException(503, reason)
     with tempfile.TemporaryDirectory(dir=DATA / "jobs") as temp:
         folder = Path(temp)
         digest = hashlib.sha256()
@@ -191,6 +270,11 @@ async def upload(request: Request, filename: str = Query(min_length=1, max_lengt
                 digest.update(chunk)
                 stream.write(chunk)
         try:
+            if mode == "codeagent":
+                if not size:
+                    raise HTTPException(400, "软件包为空。")
+                response.status_code = 202
+                return await run_in_threadpool(enqueue_controls, folder, filename, size, digest.hexdigest())
             return await run_in_threadpool(register, folder, filename, size, digest.hexdigest(), mode, profile)
         except (ArchiveError, UnicodeError) as exc:
             raise HTTPException(422, str(exc)) from exc
@@ -236,10 +320,14 @@ def edit_model(job_id: UUID, edit: ModelEdit):
 def delete(job_id: UUID):
     with connection() as db, db:
         db.execute("BEGIN IMMEDIATE")
-        key = get_job(str(job_id), db)["id"]
+        job = get_job(str(job_id), db)
+        if job["status"] in ACTIVE:
+            raise HTTPException(409, "审查未结束，暂时无法删除。")
+        key = job["id"]
         db.execute("DELETE FROM jobs WHERE id=?", (key,))
         db.execute("DELETE FROM audit_counts WHERE job_id=?", (key,))
         db.execute("DELETE FROM import_counts WHERE job_id=?", (key,))
+        db.execute("DELETE FROM codeagent_counts WHERE job_id=?", (key,))
 
 
 def save_import(data: bytes, zipped: bool, filename: str, target: UUID | None) -> tuple[dict, bool]:
@@ -260,7 +348,7 @@ def save_import(data: bytes, zipped: bool, filename: str, target: UUID | None) -
         if target:
             job = get_job(str(target), db)
             if job["mode"] != "audit":
-                raise HTTPException(409, "威胁模型不能接收审计结果。")
+                raise HTTPException(409, "仅六阶段任务可以提交审计结果。")
             if job["result_sha"] == sha:
                 return job, True
             if job["status"] != "waiting":
@@ -345,15 +433,17 @@ def confirm_finding(job_id: UUID, index: int, decision: Confirmation):
         db.execute("BEGIN IMMEDIATE")
         job = get_job(key, db)
         report = job["report"]
-        if not job["result_sha"]:
-            raise HTTPException(409, "请先提交六阶段报告。")
+        if (job["mode"] not in ("audit", "codeagent") or job["status"] not in ("completed", "partial")
+                or not report or not report.get("is_final", True)):
+            raise HTTPException(409, "仅可确认最终审计报告中的问题。")
         if not 0 <= index < len(report.get("findings", [])):
             raise HTTPException(404, "该问题不存在。")
         if report["findings"][index].get("verdict") == "rejected":
             raise HTTPException(409, "已排除项不计入人工确认。")
         state = "confirmed" if decision.confirmed else "pending_manual_review"
         report["findings"][index]["review_status"] = state
-        report["summary"]["confirmed"] = sum(item.get("review_status") == "confirmed" for item in report["findings"])
+        if job["mode"] == "audit":
+            report["summary"]["confirmed"] = sum(item.get("review_status") == "confirmed" for item in report["findings"])
         db.execute("UPDATE jobs SET report=? WHERE id=?", (json.dumps(report, ensure_ascii=False), key))
         dashboard.record(db, key, report)
         return {"review_status": state, "totals": dashboard.totals(db)}
@@ -379,7 +469,8 @@ def download(job_id: UUID, format: str = Query("md", pattern="^(md|json|zip)$"))
         content = output.getvalue()
         media_type = "application/zip"
     else:
-        content = dashboard.imported_markdown(job) if format == "md" else json.dumps(job, ensure_ascii=False, indent=2)
+        render = dashboard.controls_markdown if job["mode"] == "codeagent" else dashboard.imported_markdown
+        content = render(job) if format == "md" else json.dumps(job, ensure_ascii=False, indent=2)
         media_type = "text/markdown" if format == "md" else "application/json"
     return Response(
         content,

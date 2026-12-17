@@ -12,7 +12,12 @@ app="$bundle/app"
 mkdir -p "$app"/{backend,frontend}
 cp deploy/codeagent/{run.sh,README.md} "$bundle/"
 cp deploy/codeagent/launcher.py "$app/"
-cp backend/{__init__,archive,contracts,dashboard,main,sixphase,threat}.py "$app/backend/"
+cp backend/{__init__,archive,contracts,dashboard,main,sixphase,threat,codeagent,policy,review,skill}.py "$app/backend/"
+mkdir -p "$app"/{deploy/offline,scripts,knowledge} "$bundle/cli/ca_bridge"
+cp ca_bridge/{__init__,cli,server}.py "$bundle/cli/ca_bridge/"
+cp scripts/skill.lock "$app/scripts/"
+cp deploy/offline/planner.zip "$app/deploy/offline/"
+cp knowledge/controls.json "$app/knowledge/"
 VITE_CODEAGENT_BUNDLE='' npm --prefix frontend run build
 cp -R frontend/dist "$app/frontend/"
 options=()
@@ -25,7 +30,7 @@ git describe --always --dirty > "$bundle/revision.txt"
 (
     cd "$bundle"
     find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
-    chmod -R a+rX app
+    chmod -R a+rX app cli
     chmod 755 run.sh
 )
 archive="work/releases/sec-agent-codeagent-$(head -1 "$bundle/revision.txt").tar.gz"

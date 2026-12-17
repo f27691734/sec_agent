@@ -1,6 +1,6 @@
 # Sec Agent
 
-在原有审计看板上选择两种业务之一。**六阶段审计**用于登记任务、手动记录阶段、提交与复核已有报告。**威胁建模**用于根据项目清单建立、编辑和确认模型。两者都不运行上传的源码，也不调用外部模型。
+在看板上选择工作方式。**CodeAgent 规范审查**按服务端规范自动检查源码文本。**六阶段审计**用于登记任务、手动记录阶段、提交与复核已有报告。**威胁建模**用于根据项目清单建立、编辑和确认模型。只有专门的 CodeAgent 入口会把分组后的源码文本交给配置的模型。三种方式均不执行上传的代码。
 
 ## Windows 直接启动、打包和推送
 
@@ -32,7 +32,14 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8765
 
 ## 看板与记录
 
-“审计看板”显示累计统计、拖放上传、示例报告和最近任务。深度、标准、快速均属于六阶段审计，第四个选项为威胁建模。“审计记录”可按名称或状态筛选，打开任务后可继续操作。示例报告仅在浏览器内展示，不计入统计。
+“审计看板”显示累计统计、拖放上传、示例报告和最近任务。深度、标准、快速均属于六阶段审计，第四个选项为威胁建模。启用桥接的服务还会显示 CodeAgent 入口。“审计记录”可按名称或状态筛选，打开任务后可继续操作。示例报告仅在浏览器内展示，不计入统计。
+
+## CodeAgent 规范审查
+
+1. 在已有登录目录和 CodeAgent 镜像的服务器上[启用桥接](deploy/codeagent/README.md)。页面右上角显示“CodeAgent 已就绪”表示桥接可达。内网模型是否接受登录需要用 `bash run.sh verify-agent` 或实际任务确认。
+2. 选择“CodeAgent 规范审查”，上传源码包并点击“启动规范审查”。后台先解压，再用固定版本的 Cloudflare 文件规划器分组。规划器只负责选择文件和匹配规范。独立的 CLI 容器接收正文和规则，通过 `controls-v1` 协议返回 JSON。CLI 禁用工具和斜杠命令，不加载项目指令或本地 Skill。
+3. 报告显示模型名、各单元判定、引用行摘要、用时和可用的 token 统计。后端校验引用路径、行号与原文短引，只在最终报告中允许人工确认。报告支持下载 JSON 和 Markdown。看板按已完成单元统计文件和行数，疑似不符合的规范计入发现数。
+4. [内置示例规范](knowledge/controls.json)检查日志个人信息最小化和发布记录可追溯性。沿用旧版每任务最多尝试 12 个单元、15 分钟的预算，超过 48,000 字节的单元跳过。部分覆盖时请查看缺口。队列同时最多容纳 4 个运行中或等待中的任务，单进程串行处理，勿为同一数据库配置多个 Web worker。
 
 ## 六阶段审计
 
@@ -63,8 +70,9 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8765
 
 | 方法和路径 | 参数及结果 |
 | --- | --- |
-| GET /health | 两种模式、阶段、文件大小和保留期 |
+| GET /health | 可用模式、CodeAgent 的 enabled / ready / reason、阶段、文件大小和保留期 |
 | POST /audits?filename=project.zip&mode=audit&profile=standard | 登记六阶段任务。profile 取 quick、standard、deep |
+| POST /audits?filename=project.zip&mode=codeagent | 提交规范审查，不接受 profile。返回 202 后轮询任务详情。桥接不可用返回 503，队列满返回 429 |
 | POST /audits?filename=project.zip&mode=threat | 创建模型草稿，不接受 profile |
 | GET /audits 和 GET /audits/{id} | 列表和详情，含任务状态及已保存的报告 |
 | PUT /audits/{id}/phase?phase=2 | 人工记录第 1 至 6 阶段 |
@@ -78,11 +86,11 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8765
 
 ## 数据与升级
 
-默认使用 `.audit-data/audits.sqlite3`。可通过 `AUDIT_DATA_DIR` 指定存储目录。`AUDIT_RETENTION_DAYS` 默认 7 天，从创建任务起算，设为 0 可保留到手动删除。启动或读取列表时清理到期记录，保留匿名审计计数。上传包和解压目录仅在请求期间临时使用。配置 `AUDIT_UPLOAD_MIB`、`AUDIT_EXPANDED_MIB`、`AUDIT_FILE_MIB` 和 `AUDIT_ENTRY_LIMIT` 可调整文件保护阈值。
+默认使用 `.audit-data/audits.sqlite3`。可通过 `AUDIT_DATA_DIR` 指定存储目录。`AUDIT_RETENTION_DAYS` 默认 7 天，从创建任务起算，设为 0 可保留到手动删除。启动或读取列表时清理到期记录，保留匿名审计计数。CodeAgent 上传包和解压目录在任务结束后清理，其他模式在请求结束时清理。CLI 可能在自己的登录目录保留会话，请按内网数据管理要求处理。配置 `AUDIT_UPLOAD_MIB`、`AUDIT_EXPANDED_MIB`、`AUDIT_FILE_MIB` 和 `AUDIT_ENTRY_LIMIT` 可调整文件保护阈值。
 
 服务适合本机单用户使用，没有内置多用户鉴权。请勿直接暴露到公网。上传前清理凭据、个人信息和无关文件。
 
-升级前备份数据库。首次启动会为旧表补充列，保留已导入的审计结果。旧版独立规范审查记录仍在旧库中，但不出现在审计记录中。旧模型桥接、独立评测和示例规则已移除。
+升级前备份数据库。首次启动会为旧表补充列，保留已导入的审计结果。已有的 CodeAgent 最终规范审查报告在保留期内恢复显示。重启时将未完成的规范审查标记为中断，需重新提交。
 
 ## 离线打包和部署
 

@@ -242,14 +242,50 @@ def imported_markdown(job: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def controls_markdown(job: dict) -> str:
+    report = job["report"]
+    labels = {"VIOLATION": "疑似不符合", "COMPLIANT": "符合",
+              "INSUFFICIENT_EVIDENCE": "证据不足", "NOT_APPLICABLE": "不适用"}
+    lines = ["# CodeAgent 规范审查", "", f"- 软件包：{md_text(job['name'])}",
+             f"- CodeAgent 文本模式 · {md_text(report['model'])}",
+             f"- 已审文件 {len(report['reviewed'])} / {report['planned_files']} · 已审行数 {report.get('reviewed_lines', '未知')}",
+             f"- 已完成单元 {report['completed_units']} / {report['planned_units']}",
+             f"- 规划组件版本：{report['revision']}", f"- 规范 SHA-256：{report['controls_sha256']}"]
+    if not report["is_final"]:
+        lines += ["", "> 阶段性报告，尚未完成全部审查。"]
+    lines += ["", "## 需人工确认的规范偏差", ""]
+    for item in report["findings"]:
+        state = "已确认" if item.get("review_status") == "confirmed" else "待确认"
+        lines += [f"### {md_text(item['title'])} · {state}", "", md_text(item["observation"]), ""]
+        for ref in item["references"]:
+            lines.append(f"- {md_text(ref['path'])}:{ref['line']} · 行摘要 {ref['line_sha256']}")
+    if not report["findings"]:
+        lines.append("已返回的结果中暂无待确认项。")
+    lines += ["", "## 单元判定", ""]
+    for unit in report["units"]:
+        lines += [f"### {md_text(unit['id'])}", "", md_text("、".join(unit["paths"])), ""]
+        for check in unit["checks"]:
+            lines.append(f"- {md_text(check['control_id'])} · {labels[check['status']]} · {md_text(check['observation'])}")
+    lines += ["", "## 覆盖缺口与筛除文件", ""]
+    for gap in report["gaps"]:
+        lines.append(f"- {md_text(gap['reason'])} · {md_text('、'.join(gap['paths']))}")
+    for reason, group in report["skipped"].items():
+        lines.append(f"- {md_text(reason)}（{group['count']}） · {md_text('、'.join(group['files']))}")
+    return "\n".join(lines) + "\n"
+
+
 def record(db: sqlite3.Connection, job_id: str, report: dict):
     files = len(report.get("reviewed", []))
     lines = report.get("reviewed_lines")
-    findings = [item for item in report["findings"] if item["verdict"] != "rejected"]
-    db.execute("""INSERT OR IGNORE INTO import_counts
-        (job_id, static_confirmed, needs_validation, rejected, deviations)
-        VALUES (:job_id, :static_confirmed, :needs_validation, :rejected, :deviations)""",
-        {"job_id": job_id, **report["summary"]})
+    if report.get("runtime") == "codeagent":
+        findings = report["findings"]
+        db.execute("INSERT OR IGNORE INTO codeagent_counts VALUES (?)", (job_id,))
+    else:
+        findings = [item for item in report["findings"] if item["verdict"] != "rejected"]
+        db.execute("""INSERT OR IGNORE INTO import_counts
+            (job_id, static_confirmed, needs_validation, rejected, deviations)
+            VALUES (:job_id, :static_confirmed, :needs_validation, :rejected, :deviations)""",
+            {"job_id": job_id, **report["summary"]})
     confirmed = sum(item.get("review_status") == "confirmed" for item in findings)
     db.execute("""
         INSERT INTO audit_counts(job_id, files, lines, found, confirmed)
@@ -261,6 +297,7 @@ def record(db: sqlite3.Connection, job_id: str, report: dict):
 
 
 def initialize(db: sqlite3.Connection):
+    db.execute("CREATE TABLE IF NOT EXISTS codeagent_counts (job_id TEXT PRIMARY KEY)")
     db.execute("""
         CREATE TABLE IF NOT EXISTS import_counts (
             job_id TEXT PRIMARY KEY, static_confirmed INTEGER NOT NULL,
@@ -278,13 +315,17 @@ def initialize(db: sqlite3.Connection):
     for row in db.execute("""
         SELECT id, report FROM jobs
         WHERE status IN ('completed', 'partial') AND report IS NOT NULL
-          AND NOT EXISTS (SELECT 1 FROM audit_counts WHERE job_id=jobs.id)
+          AND NOT EXISTS (SELECT 1 FROM import_counts WHERE job_id=jobs.id)
+          AND NOT EXISTS (SELECT 1 FROM codeagent_counts WHERE job_id=jobs.id)
+          AND (mode IS NULL OR mode IN ('audit','codeagent'))
     """):
         try:
             report = json.loads(row["report"])
-            if report.get("source") == "sn0w1e_skill":
+            if report.get("source") == "sn0w1e_skill" or (
+                report.get("runtime") == "codeagent" and report.get("is_final") and "units" in report
+            ):
                 record(db, row["id"], report)
-        except (json.JSONDecodeError, TypeError, AttributeError):
+        except (json.JSONDecodeError, TypeError, AttributeError, KeyError):
             logging.getLogger(__name__).warning("Skipping unreadable historical report %s", row["id"])
 
 
@@ -295,7 +336,7 @@ def totals(db: sqlite3.Connection) -> dict:
                COALESCE(SUM(found), 0) AS found,
                COALESCE(SUM(confirmed), 0) AS confirmed,
                COALESCE(SUM(CASE WHEN lines IS NULL THEN files ELSE 0 END), 0) AS files_without_lines
-        FROM audit_counts JOIN import_counts USING(job_id)
+        FROM audit_counts WHERE job_id IN (SELECT job_id FROM import_counts UNION SELECT job_id FROM codeagent_counts)
     """).fetchone())
     imports = db.execute("""
         SELECT count(*) AS reports, SUM(static_confirmed) AS static_confirmed,

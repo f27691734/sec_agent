@@ -14,7 +14,7 @@ npm.cmd -v
 local.bat
 ```
 
-浏览器访问 http://127.0.0.1:8765 ，接口文档在 http://127.0.0.1:8765/docs 。服务前台运行，按 Ctrl+C 退出。端口被占用时使用 `local.bat --port 8766`。本机数据默认保存在项目下的 `.audit-data`，保留期沿用应用配置。仅在本机启动，无需远端服务器、CodeAgent 登录或内网镜像。
+浏览器访问 http://127.0.0.1:8765 ，接口文档在 http://127.0.0.1:8765/docs 。服务前台运行，按 Ctrl+C 退出。端口被占用时使用 `local.bat --port 8766`。本机数据默认保存在项目下的 `.audit-data`，保留期沿用应用配置。本机启动默认只提供手动审计与威胁建模。CodeAgent 入口由服务器端桥接提供，Windows 无需安装 CLI。
 
 ## 打包
 
@@ -23,7 +23,7 @@ cd /d D:\secagent
 pack.bat
 ```
 
-脚本使用临时目录构建网页，把 Linux x86_64 的 CPython 3.12 依赖、网页和后端装入 `work\releases\sec-agent-codeagent-版本.tar.gz`。同目录有 `.sha256` 校验文件。没有 Git 版本信息时文件名以 `-local.tar.gz` 结尾。手工部署请参考 [Linux 离线部署说明](codeagent/README.md)。
+脚本使用临时目录构建网页，把 Linux x86_64 的 CPython 3.12 依赖、网页、后端、文件规划器和 CodeAgent 桥接代码装入 `work\releases\sec-agent-codeagent-版本.tar.gz`。同目录有 `.sha256` 校验文件。没有 Git 版本信息时文件名以 `-local.tar.gz` 结尾。手工部署请参考 [Linux 离线部署说明](codeagent/README.md)。
 
 ## 一键推送与升级
 
@@ -44,6 +44,8 @@ push.bat
 | `host`、`user`、`ssh_port` | IPv4 或主机名、SSH 用户和端口（默认 22） |
 | `remote_dir` | 存放安装目录、备份和上传包的父目录 |
 | `image` | 服务器本地镜像名及标签 |
+| `codeagent` | 默认 `auto`。已有登录目录且镜像名不以 `python:` 开头时启用。设为 `on` 可要求部署必须通过桥接检查，`off` 仅启动 Web |
+| `login_dir` | 默认为空，使用服务器上的 `remote_dir/login/.cac`。可填现有登录目录的绝对路径 |
 | `instance` | 实例名。升级须与旧实例一致，默认 `secagent-ca` |
 | `web_port`、`bind` | 宿主机端口和监听地址，默认 `8089` 和 `127.0.0.1` |
 
@@ -54,9 +56,15 @@ push.bat
 - 服务默认只绑定服务器回环地址。在 Windows 另开一个 CMD，执行推送成功时打印的 SSH 隧道命令，例如 `ssh -p 22 -N -L 8089:127.0.0.1:8089 root@服务器IP`。保持窗口打开，访问 http://127.0.0.1:8089 。如本地 8089 被占用，可将命令中的第一个 8089 改为 18089 并访问本地 18089。
 - 如需内网直连，可把 `bind` 改为 `0.0.0.0` 后重新推送。服务无内置登录，请通过防火墙或认证代理限制访问，不要暴露到公网。
 
+## 验证 CodeAgent
+
+原有配置文件缺少上述两个新字段时采用默认值。使用带 CodeAgent CLI 和 Node.js 22+ 的内网镜像。普通 Python 镜像仅适用于单独的 Web 服务。若现有安装位于 `/data_disk/w00918904/sec_agent/sec-agent-codeagent`，将 `remote_dir` 保持为 `/data_disk/w00918904/sec_agent`，登录目录默认取同级的 `login/.cac`。
+
+推送成功后，在服务器解压目录中执行 `bash run.sh status`。若需验证内网模型，执行 `bash run.sh verify-agent`。这会发送一个合成 Python 示例，输出实际模型和调用信息，完成后删除测试任务。自定义实例名需要先设置相同的 `SEC_AGENT_INSTANCE`。详细要求见 [Linux 离线部署说明](codeagent/README.md)。
+
 ## 升级和恢复
 
-升级会短暂停服，请避开上传和编辑时段。脚本检查现有容器标签和挂载目录，拒绝替换其他实例。旧版同实例的 Web 和 CLI 容器会在升级中停止，成功后移除，只启动新版 Web 容器。现有数据库卷、登录目录和自定义 Skill 目录保留。旧版独立规范审查任务不会出现在新版看板中。
+升级会短暂停服，请避开上传和编辑时段。脚本检查现有容器标签和挂载目录，拒绝替换其他实例。先检查所需的运行组件，再替换同实例的容器。启用桥接时会同时启动新版 Web 和 CLI 容器。现有数据库卷、登录目录和自定义 Skill 目录保留。已有 CLI 容器时，自动模式要求新桥接通过检查，以免升级时意外停用。
 
 升级前的应用目录保留在 `backups/时间戳.随机串/previous`，已有卷中的 SQLite 数据库及相关日志备份在同级的 `database.tar.gz`。备份可能包含内部报告，请限制目录访问并按内网要求清理过期备份。脚本不会自动清理备份。
 

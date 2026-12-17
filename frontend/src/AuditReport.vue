@@ -1,9 +1,10 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import ControlsReport from './ControlsReport.vue'
 import ImportedReport from './ImportedReport.vue'
 import { renderArchitecture } from './architecture'
 import {
-  ArrowDownToLine, ArrowLeft, Check, FileArchive, FileInput, Trash2,
+  Activity, ArrowDownToLine, ArrowLeft, Check, CircleAlert, FileArchive, FileInput, Trash2,
 } from 'lucide-vue-next'
 
 const props = defineProps({
@@ -15,6 +16,8 @@ const report = computed(() => props.current.report)
 const path = computed(() => '/api/audits/' + props.current.id)
 const example = computed(() => props.current.id === 'example')
 const threat = computed(() => props.current.mode === 'threat')
+const agent = computed(() => props.current.mode === 'codeagent')
+const active = computed(() => agent.value && ['queued','running'].includes(props.current.status))
 const working = ref(false)
 const failure = ref('')
 const documentText = ref(threat.value ? report.value.content : '')
@@ -67,18 +70,19 @@ function remove() {
   <div class="report">
     <div class="section-bar">
       <button class="small-link" :disabled="working || saving" @click="$emit('back')"><ArrowLeft :size="16"/>返回列表</button>
-      <button v-if="!example" class="small-link danger" :disabled="working || saving" @click="remove"><Trash2 :size="15"/>删除任务</button>
+      <button v-if="!example" class="small-link danger" :disabled="working || saving || active" @click="remove"><Trash2 :size="15"/>删除任务</button>
     </div>
     <div class="page-title">
       <div>
-        <h1>{{ example ? '示例审计报告' : threat ? '威胁建模' : report ? '审计报告' : '六阶段审计' }}</h1>
+        <h1>{{ example ? '示例审计报告' : threat ? '威胁建模' : agent ? 'CodeAgent 规范审查' : report ? '审计报告' : '六阶段审计' }}</h1>
         <p class="row report-name"><FileArchive :size="16"/> {{ current.name }}
           <span class="badge" :class="current.status">{{ example ? '示例数据' : labels[current.status] }}</span>
         </p>
-        <p v-if="!threat && !example"><template v-if="report">导入自 sn0w1e_skill</template><template v-else>所选模式</template><template v-if="scanModeLabel"> · {{ scanModeLabel }}</template></p>
+        <p v-if="agent">文本规范审查<template v-if="report?.model"> · {{ report.model }}</template></p>
+        <p v-else-if="!threat && !example"><template v-if="report">导入自 sn0w1e_skill</template><template v-else>所选模式</template><template v-if="scanModeLabel"> · {{ scanModeLabel }}</template></p>
       </div>
       <div v-if="report && !example && !threat" class="row downloads">
-        <a class="button secondary" :href="path + '/report?format=zip'"><FileArchive :size="16"/> 原件 ZIP</a>
+        <a v-if="!agent" class="button secondary" :href="path + '/report?format=zip'"><FileArchive :size="16"/> 原件 ZIP</a>
         <a class="button secondary" :href="path + '/report?format=json'"><ArrowDownToLine :size="16"/> JSON</a>
         <a class="button primary" :href="path + '/report'"><ArrowDownToLine :size="16"/> Markdown</a>
       </div>
@@ -102,6 +106,16 @@ function remove() {
         <button class="button primary" :disabled="working || (!dirty && current.status === 'completed')" @click="save(true)"><Check :size="16"/>确认模型</button>
       </div>
     </section>
+    <template v-else-if="agent">
+      <article v-if="active" class="panel status-panel" role="status">
+        <Activity :size="22"/><div><h2>{{ current.stage }}</h2><p>任务在后台运行，可从审计记录查看进度。</p></div>
+      </article>
+      <article v-else-if="current.error" class="panel status-panel failure" role="alert">
+        <CircleAlert :size="22"/><div><h2>{{ current.stage }}</h2><p>{{ current.error }}</p></div>
+      </article>
+      <ControlsReport v-if="report" :current="current" :saving="saving || working" :error="error"
+        @confirm="(index, value) => $emit('confirm', index, value)"/>
+    </template>
     <section v-else-if="!report" class="panel coverage">
       <h2>当前阶段 · {{ current.phase }} / 6</h2>
       <p>点击阶段名称可更新记录。阶段进度由人工填写，不代表已完成检查。</p>

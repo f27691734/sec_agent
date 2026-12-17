@@ -29,6 +29,11 @@ web=$name-web
 volume=$name-data
 live=$base/sec-agent-codeagent
 export SEC_AGENT_SKILLS_DIR="$base/skills"
+export SEC_AGENT_CODEAGENT="${9:-auto}" R0_CAC_DIR="${10:-$base/login/.cac}"
+if [[ $SEC_AGENT_CODEAGENT == auto ]] && docker container inspect "$name-cli" >/dev/null 2>&1; then
+  # An upgrade must not silently remove a working bridge if its login path was changed.
+  export SEC_AGENT_CODEAGENT=on
+fi
 if [[ -L $live || ( -e $live && ( ! -f $live/run.sh || ! -d $live/app ) ) ]]; then
   echo "Refusing to replace an unrecognized directory: $live" >&2
   exit 1

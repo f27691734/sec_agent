@@ -5,6 +5,8 @@
   "remote_dir": "/srv/sec-agent",
   "image": "sn0w1e/agent-base:py312-ca1.2615.02.05-r1",
   "instance": "secagent-ca",
+  "codeagent": "auto",
+  "login_dir": "",
   "web_port": 8089,
   "bind": "127.0.0.1"
 }

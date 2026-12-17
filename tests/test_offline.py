@@ -46,7 +46,11 @@ class OfflineTests(unittest.TestCase):
                 config = offline.settings()
             self.assertEqual(offline.settings(), config)
             self.assertNotIn("password", config)
+            legacy = {k: v for k, v in config.items() if k not in ("codeagent", "login_dir")}
+            path.write_text(json.dumps(legacy))
+            self.assertEqual(offline.settings(), {**legacy, "codeagent": "auto", "login_dir": ""})
             for change in [dict(host="-oBad"), dict(remote_dir="/srv/../other"), dict(ssh_port=True),
+                           dict(codeagent="unknown"), dict(login_dir="relative"), dict(login_dir="/srv/../secret"),
                            dict(web_port=0), dict(user="a;id"), dict(password="not-a-real-secret")]:
                 path.write_text(json.dumps({**config, **change}))
                 with self.assertRaises(ValueError):

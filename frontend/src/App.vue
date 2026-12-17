@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
-  ArrowDownToLine, ArrowRight, ArrowUpRight, Check, ChevronRight, CircleAlert, CircleHelp,
+  ArrowDownToLine, ArrowRight, ArrowUpRight, Bot, Check, ChevronRight, CircleAlert, CircleHelp,
   FileArchive, FileInput, Github, Inbox, Layers, ListChecks, LoaderCircle, Moon, Plus, Radar, Search, Sun, Upload, X, Zap,
 } from 'lucide-vue-next'
 import AuditReport from './AuditReport.vue'
@@ -25,6 +25,8 @@ const error = ref('')
 const jobs = ref([])
 const health = ref(null)
 const current = ref(null)
+const agentSelected = computed(() => scanMode.value === 'codeagent')
+const agentBlocked = computed(() => agentSelected.value && !health.value?.codeagent?.ready)
 const page = ref('upload')
 
 const totals = ref(null)
@@ -47,7 +49,7 @@ let hideToast
 let loading = false
 
 const labels = {
-  waiting: '待提交结果', draft: '草稿', completed: '已完成', partial: '部分覆盖',
+  queued: '排队中', running: '审查中', failed: '失败', waiting: '待提交结果', draft: '草稿', completed: '已完成', partial: '部分覆盖',
 }
 
 const example = {
@@ -76,6 +78,7 @@ const limit = computed(() => size(health.value?.upload_limit_bytes || MAX_SIZE))
 const serviceLabel = computed(() => {
   if (serviceError.value) return '服务离线'
   if (!health.value) return '检查服务'
+  if (health.value.codeagent?.enabled) return health.value.codeagent.ready ? 'CodeAgent 已就绪' : 'CodeAgent 未就绪'
   return '服务已就绪'
 })
 function explain(kind) {
@@ -109,10 +112,13 @@ async function refresh(manual = false, silent = false) {
   loading = true
   refreshing.value = manual
   try {
-    const [nextHealth, nextJobs, counts] = await Promise.all([
+    const active = current.value?.mode === 'codeagent' && ['queued','running'].includes(current.value.status)
+    const [nextHealth, nextJobs, counts, detail] = await Promise.all([
       request('/api/health'), request('/api/audits'), request('/api/dashboard'),
+      active ? request('/api/audits/' + current.value.id).catch(() => null) : null,
     ])
     if (serial !== refreshId) return
+    if (detail && current.value?.id === detail.id) current.value = detail
     health.value = nextHealth
     jobs.value = nextJobs
     totals.value = counts
@@ -153,11 +159,11 @@ function onDrop(event) {
 }
 
 async function submit() {
-  if (!selectedFile.value || submitting.value || !health.value || serviceError.value) return
+  if (!selectedFile.value || submitting.value || !health.value || serviceError.value || agentBlocked.value) return
   submitting.value = true
   error.value = ''
   try {
-    const mode = scanMode.value === 'threat' ? 'threat' : 'audit'
+    const mode = agentSelected.value ? 'codeagent' : scanMode.value === 'threat' ? 'threat' : 'audit'
     const params = new URLSearchParams({ filename: selectedFile.value.name, mode })
     if (mode === 'audit') params.set('profile', scanMode.value)
     const job = await request('/api/audits?' + params.toString(), {
@@ -241,7 +247,7 @@ async function confirm(index, confirmed) {
     const row = jobs.value.find(item => item.id === job.id)
     const count = job.report.findings.filter(item => item.review_status === 'confirmed').length
     if (row) row.confirmed = count
-    job.report.summary.confirmed = count
+    if (job.report.summary) job.report.summary.confirmed = count
     notify(confirmed ? '已确认为问题，看板已更新' : '已撤销确认，看板已更新')
   } catch (cause) {
     if (job === current.value) error.value = cause.message
@@ -293,7 +299,7 @@ onUnmounted(() => {
       </nav>
       <div class="toolbar">
         <button class="service" :title="serviceError || '查看服务状态'" @click="explain('help')">
-          <span :class="['indicator', {ready:health && !serviceError}]"></span>{{ serviceLabel }}
+          <span :class="['indicator', {ready:health && !serviceError && (!health.codeagent?.enabled || health.codeagent.ready)}]"></span>{{ serviceLabel }}
         </button>
         <span class="divider"></span>
         <button class="icon-button" :aria-label="dark?'切换浅色模式':'切换深色模式'" :title="dark?'浅色模式':'深色模式'" @click="toggleTheme">
@@ -349,15 +355,20 @@ onUnmounted(() => {
                   <input v-model="scanMode" type="radio" name="scan_mode" :value="key"/>
                   <span><component :is="mode.icon" :size="16" aria-hidden="true"/>{{ mode.label }}</span>
                 </label>
+                <label v-if="health?.codeagent?.enabled" class="agent-mode">
+                  <input v-model="scanMode" type="radio" name="scan_mode" value="codeagent"/>
+                  <span><Bot :size="17" aria-hidden="true"/>CodeAgent 规范审查</span>
+                </label>
               </fieldset>
-              <p id="scan-mode-note">{{ scanMode === 'threat' ? '打开已有威胁模型，或根据项目文件清单生成草稿。' : '六阶段审计由你手动记录进度并提交报告。' }}</p>
+              <p v-if="agentSelected" id="scan-mode-note" role="status">{{ agentBlocked ? health?.codeagent?.reason || 'CodeAgent 暂不可用' : '按规范分组，将选中的源码文本发送给已配置的 CodeAgent 模型。' }}</p>
+              <p v-else id="scan-mode-note">{{ scanMode === 'threat' ? '打开已有威胁模型，或根据项目文件清单生成草稿。' : '六阶段审计由你手动记录进度并提交报告。' }}</p>
               <div v-if="!selectedFile" class="row upload-actions">
                 <button class="button primary" @click="fileInput.click()"><Upload :size="16"/>上传源码包</button>
                 <button class="button secondary" @click="show(example)">示例报告<ArrowUpRight :size="16"/></button>
               </div>
               <div v-else class="row upload-actions">
-                <button class="button primary" :disabled="submitting || !health || !!serviceError" @click="submit">
-                  <LoaderCircle v-if="submitting" class="spinning" :size="17"/>{{ submitting ? '正在上传…' : scanMode === 'threat' ? '打开模型草稿' : '创建审计任务' }}
+                <button class="button primary" :disabled="submitting || !health || !!serviceError || agentBlocked" @click="submit">
+                  <LoaderCircle v-if="submitting" class="spinning" :size="17"/>{{ submitting ? '正在上传…' : agentSelected ? '启动规范审查' : scanMode === 'threat' ? '打开模型草稿' : '创建审计任务' }}
                   <ArrowRight v-if="!submitting" :size="17"/>
                 </button>
                 <button class="button secondary" :disabled="submitting" @click="pick(null)"><X :size="17"/>移除文件</button>
@@ -407,7 +418,7 @@ onUnmounted(() => {
             <button v-for="job in recent" :key="job.id" class="job-row job-grid" @click="openJob(job)">
               <span class="row job-name"><FileArchive :size="19"/><span>
                 <strong :title="job.name">{{ job.name }}</strong>
-                <small><template v-if="job.source">导入 · </template>{{ size(job.bytes) }}<template v-if="job.mode === 'threat'"> · 威胁建模</template><template v-else-if="scanModes[job.scan_mode]"> · {{ scanModes[job.scan_mode].label }}</template></small>
+                <small><template v-if="job.source">导入 · </template>{{ size(job.bytes) }}<template v-if="job.mode === 'threat'"> · 威胁建模</template><template v-else-if="job.mode === 'codeagent'"> · CodeAgent 规范审查</template><template v-else-if="scanModes[job.scan_mode]"> · {{ scanModes[job.scan_mode].label }}</template></small>
               </span></span>
               <span><span :class="['badge', job.status]">{{ labels[job.status] }}</span></span>
               <span data-title="文件">{{ job.files?.toLocaleString() ?? '—' }}</span>
@@ -431,7 +442,7 @@ onUnmounted(() => {
         <button class="icon-button" aria-label="关闭" @click="dialog.close()"><X :size="21"/></button>
       </div>
       <template v-if="dialogType === 'metrics'">
-        <p>看板累计完整或部分覆盖的六阶段报告。不同任务分别计数，示例、待提交任务和威胁模型不计入。</p>
+        <p>看板累计完整或部分覆盖的六阶段报告和 CodeAgent 规范审查报告。不同任务分别计数，示例、待提交任务和威胁模型不计入。</p>
         <p>发现问题取自报告的问题列表。打开问题详情点击“确认为问题”后才计入已确认数，可撤销。</p>
         <p>导入报告中的静态确认和待验证项计入发现问题，已排除项和规范偏差单独统计。文件数和行数取自规范记录中已完成的部分。缺少规范记录时只统计台账中的已审路径。</p>
         <p>{{ retention }}。到期后保留累计数，手动删除任务会一并删除该任务的统计。</p>
@@ -439,7 +450,9 @@ onUnmounted(() => {
       <template v-else>
         <p class="engine-detail">{{ serviceLabel }}</p>
         <p v-if="serviceError">{{ serviceError }}</p>
-        <p>选择或拖入源码包。快速、标准、深度是六阶段审计的三个档位。创建任务后手动记录进度，点击“提交审计结果”关联已有报告。上传不会自动启动审计。</p>
+        <p>选择或拖入源码包。快速、标准、深度是六阶段审计的三个档位。创建任务后手动记录进度，点击“提交审计结果”关联已有报告。这三个档位不会调用模型。</p>
+        <p v-if="health?.codeagent?.enabled">选择“CodeAgent 规范审查”后，服务会分组审查源码并自动生成报告。{{ health.codeagent.reason }}</p>
+        <p v-else-if="health?.codeagent">此服务未启用 CodeAgent。请检查部署镜像和服务器登录目录。</p>
         <p>已有六阶段报告也可直接导入。打开审计记录可查看问题、架构分析、企业规范和覆盖范围，确认问题或下载原件。</p>
         <p>选择“威胁建模”后打开模型草稿，可编辑、预览和下载。上传包处理后自动清理。</p>
         <div class="dialog-links">

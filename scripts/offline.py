@@ -22,7 +22,8 @@ OFFLINE = ROOT / "deploy/offline"
 DEPLOY = ROOT / "deploy/codeagent"
 CONFIG = ROOT / "deploy.local.json"
 BUNDLE = "sec-agent-codeagent"
-BACKEND = ("__init__", "archive", "contracts", "dashboard", "main", "sixphase", "threat")
+BACKEND = ("__init__", "archive", "contracts", "dashboard", "main", "sixphase", "threat",
+           "codeagent", "policy", "review", "skill")
 
 
 def sha256(path: Path):
@@ -104,6 +105,9 @@ def assemble(stage: Path, windows: bool):
     (app / "backend").mkdir(parents=True)
     for name in BACKEND:
         shutil.copyfile(ROOT / f"backend/{name}.py", app / f"backend/{name}.py")
+    for relative in ("deploy/offline/planner.zip", "scripts/skill.lock", "knowledge/controls.json"):
+        (app / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / relative, app / relative)
     shutil.copytree(dist, app / "frontend/dist")
     unpack_wheels(app / "deps", hashes, windows)
     return bundle
@@ -132,6 +136,9 @@ def pack():
     output = releases / f"{BUNDLE}-{revision}.tar.gz"
     with tempfile.TemporaryDirectory(dir=WORK) as temp:
         bundle = assemble(Path(temp), windows=False)
+        (bundle / "cli/ca_bridge").mkdir(parents=True)
+        for name in ("__init__.py", "cli.py", "server.py"):
+            shutil.copyfile(ROOT / "ca_bridge" / name, bundle / "cli/ca_bridge" / name)
         for name, relative in (("run.sh", "run.sh"), ("README.md", "README.md"), ("launcher.py", "app/launcher.py")):
             (bundle / relative).write_bytes((DEPLOY / name).read_bytes().replace(b"\r\n", b"\n"))
         (bundle / "revision.txt").write_bytes((revision + "\n").encode())
@@ -194,11 +201,14 @@ def settings():
         "image": r"[A-Za-z0-9][A-Za-z0-9_./:@-]*",
         "instance": r"[a-z][a-z0-9-]{1,38}",
         "bind": r"127\.0\.0\.1|0\.0\.0\.0",
+        "codeagent": r"auto|on|off",
+        "login_dir": r"(?:/[A-Za-z0-9._/-]+)?",
     }.items():
         if not isinstance(config[key], str) or not re.fullmatch(pattern, config[key]):
             raise ValueError(f"deploy.local.json 配置项 {key} 无效。")
-    if any(p in {"", ".", ".."} for p in config["remote_dir"].split("/")[1:]):
-        raise ValueError("remote_dir 必须为绝对目录，不含 .. 且结尾不带 /。")
+    for key in ("remote_dir", "login_dir"):
+        if any(p in {"", ".", ".."} for p in config[key].split("/")[1:]):
+            raise ValueError(f"{key} 必须为绝对目录，不含 .. 且结尾不带 /。")
     for key in ("ssh_port", "web_port"):
         if type(config[key]) is not int or not 1 <= config[key] <= 65535:
             raise ValueError(f"deploy.local.json 配置项 {key} 应为 1 到 65535 的整数。")
@@ -220,7 +230,8 @@ def push(upload_only: bool):
     target = config["user"] + "@" + config["host"]
     action = "upload" if upload_only else "deploy"
     command = shlex.join(["bash", "-c", remote, "sec-agent", config["remote_dir"], archive.name, checksum,
-                          action, config["image"], config["instance"], str(config["web_port"]), config["bind"]])
+                          action, config["image"], config["instance"], str(config["web_port"]), config["bind"],
+                          config["codeagent"], config["login_dir"]])
     print(f"正在通过 SSH 发送到 {target}，如有提示请在终端输入密码。", flush=True)
     # One SSH connection. Only bundle bytes travel on stdin. OpenSSH handles
     # host key verification, keys, and interactive passwords on the console.
