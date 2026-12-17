@@ -44,13 +44,13 @@ def question(controls: list[Control], files: dict[str, list[str]]) -> str:
     }, ensure_ascii=False)
 
 
-def verify_references(check: Check, files: dict[str, list[str]]) -> list[dict]:
+def verify_references(check: Check, files: dict[str, list[str]], *, start: int = 1) -> list[dict]:
     references = {}
     for item in check.references:
         lines = files.get(item.path)
-        if not lines or item.line > len(lines):
+        if not lines or not start <= item.line < start + len(lines):
             return []
-        line = lines[item.line - 1]
+        line = lines[item.line - start]
         if item.quote not in line or not re.search(r"\w{3}", item.quote):
             return []
         # Keep a receipt for the line, never the model's copy of the source.

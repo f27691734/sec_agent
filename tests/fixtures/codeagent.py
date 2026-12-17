@@ -44,6 +44,11 @@ if "WAIT_FOR_IDLE" in prompt:
 emit(type="stream_event", event={"delta": {"type": "text_delta", "text": "private-text"}})
 emit(type="assistant", message={"content": [{"type": "text", "text": "not-a-final-answer"}]})
 answer = {"checks": [{"control_id": "LOG-MIN", "status": "NOT_APPLICABLE", "observation": "无日志。"}]}
+if "SC-ORG-10" in prompt:
+    answer = {"checks": [
+        {"control_id": f"SC-ORG-{n:02}", "status": "NOT_APPLICABLE", "observation": "合成样例。"}
+        for n in range(1, 11)
+    ]}
 if "CORRECTION_SAMPLE" in prompt:
     answer = {}
 if '"ready":true' in prompt:

@@ -1,6 +1,53 @@
 # Sec Agent V1.0
 
-内网 CodeAgent 用户请先看 [Linux 离线部署与验收](deploy/codeagent/README.md)。`AUDIT_RUNTIME=codeagent` 使用独立登录目录和禁用工具的文本桥接，仅支持 `controls` 企业规范审查。上游组件负责文件规划与规范匹配。启动检查、真实模型测试和 Web 验收分别由 `check`、`smoke`、`verify` 完成。
+内网 CodeAgent 用户请先看 [Linux 离线部署与验收](deploy/codeagent/README.md)。`AUDIT_RUNTIME=codeagent` 使用独立登录目录和禁用工具的文本桥接，默认使用 `controls` 企业规范审查，也可启用 `standards` 逐行自查。启动检查、真实模型测试和 Web 验收分别由 `check`、`smoke`、`verify` 完成。
+
+## 启用 sn0w1e 企业规范自查
+
+先按下文配置 OpenCode，或使用更新后的 CodeAgent 离线包。启动前设置工作流，重启服务后通过 `GET /api/health` 确认 `ready` 为真且 `mode` 为 `standards`。未设置时保留原有模式。
+
+```bash
+export AUDIT_WORKFLOW_MODE=standards
+# OpenCode 示例，沿用已设置的供应商配置、模型和 CLI
+.venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8765
+```
+
+页面上直接上传项目归档。程序也可以使用原有接口。将下面的文件名换成自己的归档，后续命令使用上传返回的任务 ID。
+
+```bash
+base=http://127.0.0.1:8765
+job=$(curl -fsS -H 'Content-Type: application/octet-stream' \
+  --data-binary @project.zip "$base/api/audits?filename=project.zip" | \
+  python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+curl -fsS "$base/api/audits/$job"
+# 报告生成后下载
+curl -fsS "$base/api/audits/$job/report?format=json" -o audit.json
+curl -fsS "$base/api/audits/$job/report?format=md" -o audit.md
+```
+
+### 检查范围与判定
+
+服务端固定使用 [sn0w1e_skill 16b7c53](https://github.com/f27691734/sn0w1e_skill/tree/16b7c530eba29db290328b6752ad70491d7d84bd/skills/security-audit) 的 `SECURITY-STANDARDS.md` 和 `standards-coverage.cjs`。文件随项目分发，任务执行前校验摘要，依赖原有 `./scripts/setup-upstream.sh` 安装的文件读取组件。上传包和本地 `skills/` 无法修改检查规则。此模式专用 SC-ORG-01 到 SC-ORG-10，不叠加 `knowledge/controls.json` 或 `AUDIT_CONTROLS_FILE`。如需同时落实额外内网规范，需另行运行原模式。
+
+- 每个非空 UTF-8 文本按最多 400 个物理行划分，每段核对全部十条。包括配置、测试、注释和文档。无法读取、含 NUL、非 UTF-8 或超过 16 MiB 的文件保留覆盖缺口。没有可检查文本时任务失败。
+- OpenCode 继续使用已固定的 Cloudflare Guidance 工具，CodeAgent 继续使用禁用工具的文本桥接。模型只收到当前行段和规范。跨文件调用或运行配置不明确时应判证据不足。服务不执行上传程序，不运行六阶段审计。
+- 发现偏差或证据不足时，另开会话复查相关规则，不提供首轮结论。仅当判定和引用行一致时记录复核通过。复核失败或分歧会保留初判并标记缺口。复核仍由同一模型服务完成，不能替代人工判断。
+- 服务在模型请求前遮蔽常见凭据赋值、私钥块、邮箱和手机号等。模式匹配有漏识别风险，请只向受信任的内网模型提交获准处理的代码。报告使用预设说明、规范名称、位置和脱敏行的 SHA-256，丢弃模型原文与引文。偏差不分漏洞等级。
+
+### 读取进度和结果
+
+任务的 `stage` 显示当前阶段。生成清单后可读取 `report.processed_units`、`planned_units` 和 `pending_units`。处理结束看 `status` 与 `report.is_final`。阶段性结果会更新，可能被中断。最终报告的 `standards` 提供以下统计。
+
+| 字段 | 含义 |
+| --- | --- |
+| `checks` / `completed_checks` / `pending` | 计划、已收到有效判定和未完成的规则检查数 |
+| `completed_lines` / `lines` | 所有规则均有有效判定的行数和规划总行数 |
+| `deviations` / `uncertain` | 偏差位置数、证据不足的规则判定数 |
+| `complete` | 行段与复核记录是否完整，仍可能有偏差或证据不足 |
+
+`report.gaps` 给出覆盖缺口。缺少判定、引用无效、复核分歧或超预算都会造成部分覆盖。显式证据不足也会将任务标为 `partial`。看板仅计入全部行段都有效返回且需要的复核已通过的文件和物理行。规范偏差按行段和规范编号归组，可在原页面逐项确认。
+
+默认沿用 12 个行段和 900 秒预算。较大项目可按模型容量和成本调整环境变量 `AUDIT_STANDARDS_MAX_BLOCKS`（1 到 1000）及 `AUDIT_STANDARDS_TIMEOUT_SECONDS`（1 到 86400）。每次提交模型的 JSON 上限为 61,000 UTF-8 字节。未处理行段在最终报告中计入 `skipped_units` 和 `standards.pending`。
 
 ## 本地 Skill 目录
 
@@ -16,7 +63,7 @@ CodeAgent 沿用 `1cbbe89` 的文本桥接和 `controls` 模式。Cloudflare 负
 
 两种运行方式均不启动 Six-phase Audit。旧的六阶段配置无法提交新任务，已保存的历史报告仍可下载。
 
-## 审查引擎
+## 默认模式审查引擎
 
 1. `backend/skill.py` 将未修改的技能复制到任务私有的 `config/opencode/skills/security-audit/`，按 `scripts/skill.lock` 校验整个目录。任务使用同一份快照规划和调用技能。[上游固定版本](https://github.com/cloudflare/security-audit-skill/tree/512c2791ffe1cbef03f9bef93b028b100f1c9e4d)
 2. 上游 `unit-review/plan-units.cjs` 划分文件，原生 `org-context.cjs` 按 Signals 选择规范编号。Python 从服务端规范快照取回完整要求和例外条件。只有规划器标识为 code 的源码进入模型输入。上传包中的指令、技能和组织配置没有配置权限。
@@ -37,7 +84,7 @@ CodeAgent 沿用 `1cbbe89` 的文本桥接和 `controls` 模式。Cloudflare 负
 
 ### 查看阶段性结果
 
-多单元任务返回首个有效结果后，页面和下载接口即可查看阶段性报告。服务端按单元覆盖保存最新报告。每条疑似不符合项包含单元编号、规范编号、源码位置及 `review_status: pending_manual_review`。工作流不生成 PoC、不执行上传的程序、不进行独立验证。源码引用匹配只用于检查数据一致性。
+多单元任务返回首个有效结果后，页面和下载接口即可查看阶段性报告。服务端按单元覆盖保存最新报告。每条疑似不符合项包含单元编号、规范编号、源码位置及 `review_status: pending_manual_review`。默认模式不生成 PoC、不执行上传的程序、不进行独立验证。源码引用匹配只用于检查数据一致性。
 
 - `is_final: false` 表示阶段性结果。`pending_units` 是该次保存时尚未处理完的单元数，覆盖范围的分母始终为全部规划单元。
 - `is_final: true` 表示任务已经结束。还需查看任务状态、`gaps` 和证据不足项，判断实际覆盖范围。
@@ -166,4 +213,4 @@ export AUDIT_OPENCODE_BIN=/usr/local/bin/opencode
 | `PUT /api/audits/{id}/findings/{index}/confirmation` | 按最终报告中从 0 开始的原始索引保存人工决定，传入 `{"confirmed":true}` 或 `{"confirmed":false}`，重复提交不重复计数 |
 | `GET /api/audits/{id}/report?format=md` | 下载 Markdown 或 JSON，格式可用 `md` 或 `json` |
 
-支持 ZIP、TAR、TAR.GZ、TGZ。默认上传限 1024 MiB、单文件限 32 MiB、解压限 4096 MiB 和 100,000 个条目，可通过 AUDIT_UPLOAD_MIB、AUDIT_FILE_MIB、AUDIT_EXPANDED_MIB、AUDIT_ENTRY_LIMIT 调整。Six-phase 没有旧规范模式的 12 单元和 15 分钟截止限制，运行成本随源码范围和模型决策变化。旧 guidance 模式仍有这些预算。配置 `AUDIT_DATA_DIR` 可更改 SQLite 和临时任务目录。任务结束后清理源码与私有 Agent 目录，结果保留 7 天。服务重启会中断执行，当前六阶段会话不支持自动续跑，也不会将中断任务标为完成。
+支持 ZIP、TAR、TAR.GZ、TGZ。默认上传限 1024 MiB、单文件限 32 MiB、解压限 4096 MiB 和 100,000 个条目，可通过 AUDIT_UPLOAD_MIB、AUDIT_FILE_MIB、AUDIT_EXPANDED_MIB、AUDIT_ENTRY_LIMIT 调整。默认模式每任务最多审查 12 个单元，时限 15 分钟。配置 `AUDIT_DATA_DIR` 可更改 SQLite 和临时任务目录。任务结束后清理源码与私有 Agent 目录，结果保留 7 天。服务重启会中断执行，中断的任务不支持自动续跑，也不会将中断任务标为完成。

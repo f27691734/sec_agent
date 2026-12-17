@@ -13,9 +13,10 @@ mkdir -p "$app"/{backend,knowledge,scripts,frontend,work/upstream/skills} "$bund
 cp deploy/codeagent/{run.sh,README.md} "$bundle/"
 cp deploy/codeagent/launcher.py "$app/"
 cp ca_bridge/{__init__,cli,server}.py "$bundle/cli/ca_bridge/"
-cp backend/{__init__,agent,archive,codeagent,contracts,dashboard,main,review,skill}.py "$app/backend/"
+cp backend/{__init__,agent,archive,codeagent,contracts,dashboard,main,review,skill,standards,standards_review}.py "$app/backend/"
 cp knowledge/controls.json "$app/knowledge/"
-cp scripts/skill.lock "$app/scripts/"
+cp -R knowledge/sn0w1e "$app/knowledge/"
+cp scripts/standards.cjs scripts/skill.lock "$app/scripts/"
 cp work/upstream/LICENSE "$app/work/upstream/"
 cp -R work/upstream/skills/security-audit "$app/work/upstream/skills/"
 VITE_CODEAGENT_BUNDLE='' npm --prefix frontend run build

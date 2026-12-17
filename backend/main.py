@@ -288,10 +288,21 @@ def markdown(job: dict) -> str:
                 f"{label} {report['status_counts'].get(key, 0)}" for key, label in VERDICTS.items()
             ),
         ])
+    is_standards = report.get("skill", {}).get("mode") == "standards"
+    if is_standards:
+        lines += ["", "## 企业安全规范自查", "",
+                  f"- 计划检查 {report['planned_lines']} 行，每个行段核对 10 条规范。"]
+        if totals := report.get("standards"):
+            lines += [
+                f"- 有效判定 {totals['completed_checks']} / {totals['checks']}，待检查 {totals['pending']}。",
+                f"- 已检查 {totals['completed_lines']} / {totals['lines']} 行，规范偏差位置 {totals['deviations']} 处。",
+                "- 行段与复核覆盖：" + ("完整" if totals["complete"] else "有缺口"),
+            ]
+        lines.append("- 偏差单独列出，不做漏洞评级。复核使用同一模型的新会话，结果仍需人工确认。")
     lines += ["", "## 发现问题", ""]
     for item in report["findings"]:
         lines.extend([
-            f"### [{item['severity'].upper()}] {item['title']}",
+            f"### [{item.get('severity', '规范偏差').upper()}] {item['title']}",
             "",
             "- 人工确认状态：" + ("已确认为问题" if item.get("review_status") == "confirmed" else "待人工确认"),
             f"- 静态观察：{item['observation']}",
@@ -300,8 +311,9 @@ def markdown(job: dict) -> str:
             lines.append(f"- 规范：{item['control_id']}")
             if "unit_id" in item:
                 lines.append(f"- 单元：{item['unit_id']}")
+            label = "脱敏行" if is_standards else "行"
             for ref in item["references"]:
-                lines.append(f"- `{ref['path']}:{ref['line']}` · 行 SHA-256 `{ref['line_sha256']}`")
+                lines.append(f"- `{ref['path']}:{ref['line']}` · {label} SHA-256 `{ref['line_sha256']}`")
         else:
             lines.append(f"- 文件位置：`{item['path']}:{item['line']}`")
         lines.append("")
@@ -313,11 +325,16 @@ def markdown(job: dict) -> str:
             loaded = "已核验技能" if unit["skill_loaded"] else "无有效技能回执"
             if report.get("runtime") == "codeagent":
                 loaded = "CodeAgent 文本模式 · 仅使用上游文件规划"
+            if is_standards:
+                loaded = f"第 {unit['start']}–{unit['end']} 行"
+                if unit.get("second_review"):
+                    loaded += " · " + ("复核一致" if unit["second_review"] == "matched" else "复核未通过")
             lines.extend([f"### {unit['id']} · {loaded} · {unit['duration_ms']} ms", ""])
             lines.extend(f"- `{path}`" for path in unit["paths"])
             for check in unit["checks"]:
+                title = " " + check["title"] if is_standards else ""
                 lines.append(
-                    f"- {check['control_id']} · {VERDICTS[check['status']]} · {check['observation']}"
+                    f"- {check['control_id']}{title} · {VERDICTS[check['status']]} · {check['observation']}"
                 )
             lines.append("")
     lines.extend(["## 审计范围", "", "### 已审文件", ""])

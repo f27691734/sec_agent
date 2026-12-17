@@ -41,6 +41,7 @@ const labels = {
   completed: '已完成', partial: '部分覆盖', failed: '失败',
 }
 
+const isStandards = computed(() => health.value?.mode === 'standards')
 const isCodeAgent = computed(() => health.value?.runtime === 'codeagent')
 const clientName = computed(() => isCodeAgent.value ? 'CodeAgent' : 'OpenCode')
 
@@ -300,7 +301,7 @@ onUnmounted(() => {
               <Transition name="fold" mode="out-in">
                 <div v-if="!selectedFile" key="choose">
                   <h2>{{ dragging ? '松开以选择源码包' : '将源码包拖到这里' }}</h2>
-                  <p>支持 ZIP、TAR、TAR.GZ、TGZ 格式，最大 {{ limit }}</p>
+                  <p><template v-if="isStandards">企业规范自查 · 10 条规范 · </template>支持 ZIP、TAR、TAR.GZ、TGZ 格式，最大 {{ limit }}</p>
                   <div class="row upload-actions">
                     <button class="button primary" @click="fileInput.click()"><Upload :size="16"/>上传源码包</button>
                     <button class="button secondary" @click="show(example)">示例报告<ArrowUpRight :size="16"/></button>
@@ -308,7 +309,7 @@ onUnmounted(() => {
                 </div>
                 <div v-else key="selected">
                   <h2 class="selected-file" :title="selectedFile.name">{{ dragging ? '松开以替换源码包' : selectedFile.name }}</h2>
-                  <p>{{ size(selectedFile.size) }} · 源码片段将发送至配置的模型服务</p>
+                  <p>{{ size(selectedFile.size) }} · {{ isStandards ? '包含配置和注释的文本行段' : '源码片段' }}将发送至配置的模型服务</p>
                   <div class="row upload-actions">
                     <button class="button primary" :disabled="submitting || !health?.ready || !!serviceError" @click="submit">
                       <LoaderCircle v-if="submitting" class="spinning" :size="17"/>{{ submitting ? '正在上传…' : '开始审计' }}
@@ -388,7 +389,8 @@ onUnmounted(() => {
         <p>选择或拖入源码包，确认文件后点击“开始审计”。服务会解包、划分文件、核对规范并校验引用。源码片段会发给已配置的模型。</p>
         <p>审计在后台运行。可从审计记录打开报告，确认问题或下载 JSON、Markdown。</p>
         <div class="dialog-links">
-          <a class="small-link" href="https://github.com/cloudflare/security-audit-skill" target="_blank" rel="noopener noreferrer"><Github :size="16"/> Cloudflare 审计技能</a>
+          <a v-if="isStandards" class="small-link" href="https://github.com/f27691734/sn0w1e_skill/tree/16b7c530eba29db290328b6752ad70491d7d84bd" target="_blank" rel="noopener noreferrer"><Github :size="16"/> sn0w1e 企业规范</a>
+          <a v-else class="small-link" href="https://github.com/cloudflare/security-audit-skill" target="_blank" rel="noopener noreferrer"><Github :size="16"/> Cloudflare 审计技能</a>
           <a v-if="offlinePackage" class="small-link" :href="offlinePackage" download><ArrowDownToLine :size="16"/> 下载 CodeAgent 离线包</a>
         </div>
       </template>

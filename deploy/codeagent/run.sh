@@ -16,7 +16,8 @@ only_local=(--pull=never --entrypoint python --label "$label")
 common=("${only_local[@]}" --init --user 10001:10001 --security-opt no-new-privileges
         --cap-drop ALL --log-opt max-size=10m --log-opt max-file=3 --env PYTHONDONTWRITEBYTECODE=1)
 app=(--mount "type=bind,src=$root/app,dst=/app,readonly" --workdir /app --env PYTHONPATH=/app/deps
-     --env AUDIT_RUNTIME=codeagent --env AUDIT_WORKFLOW_MODE=controls)
+     --env AUDIT_STANDARDS_MAX_BLOCKS --env AUDIT_STANDARDS_TIMEOUT_SECONDS
+     --env AUDIT_RUNTIME=codeagent --env "AUDIT_WORKFLOW_MODE=${AUDIT_WORKFLOW_MODE:-controls}")
 
 # Keep operator files outside both the versioned bundle and the container mounts.
 skills_dir() {
