@@ -12,7 +12,7 @@ SCRIPT = ROOT / "deploy/codeagent/run.sh"
 
 class SkillsDirectoryTests(unittest.TestCase):
     def setUp(self):
-        self.home = Path(self.enterContext(tempfile.TemporaryDirectory(dir="work"))).resolve()
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
 
     def prepare(self, release, override=None, *, check=True):
         directory = self.home / release

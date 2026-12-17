@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build on Linux x86_64 with CPython 3.12, Node.js 22 and the pinned upstream checkout.
+# Build on Linux x86_64 with CPython 3.12, Node.js 22 and installed frontend dependencies.
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 python -c 'import platform, sys
@@ -9,15 +9,10 @@ mkdir -p work/releases
 stage="$(mktemp -d work/package.XXXXXXXX)"
 bundle="$stage/sec-agent-codeagent"
 app="$bundle/app"
-mkdir -p "$app"/{backend,knowledge,scripts,frontend,work/upstream/skills} "$bundle/cli/ca_bridge"
+mkdir -p "$app"/{backend,frontend}
 cp deploy/codeagent/{run.sh,README.md} "$bundle/"
 cp deploy/codeagent/launcher.py "$app/"
-cp ca_bridge/{__init__,cli,server}.py "$bundle/cli/ca_bridge/"
-cp backend/{__init__,agent,archive,codeagent,contracts,dashboard,main,review,skill}.py "$app/backend/"
-cp knowledge/controls.json "$app/knowledge/"
-cp scripts/skill.lock "$app/scripts/"
-cp work/upstream/LICENSE "$app/work/upstream/"
-cp -R work/upstream/skills/security-audit "$app/work/upstream/skills/"
+cp backend/{__init__,archive,contracts,dashboard,main,sixphase,threat}.py "$app/backend/"
 VITE_CODEAGENT_BUNDLE='' npm --prefix frontend run build
 cp -R frontend/dist "$app/frontend/"
 options=()
@@ -30,7 +25,7 @@ git describe --always --dirty > "$bundle/revision.txt"
 (
     cd "$bundle"
     find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
-    chmod -R a+rX app cli
+    chmod -R a+rX app
     chmod 755 run.sh
 )
 archive="work/releases/sec-agent-codeagent-$(head -1 "$bundle/revision.txt").tar.gz"

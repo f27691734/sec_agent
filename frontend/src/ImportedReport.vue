@@ -1,10 +1,33 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
+import Architecture from './Architecture.vue'
 import { ArrowDownToLine, BadgeCheck, ChevronRight, RotateCcw } from 'lucide-vue-next'
 
 const props = defineProps({ report: Object, jobId: String, saving: Boolean, error: String })
 defineEmits(['confirm'])
-const { metadata, summary, coverage, standards } = props.report
+const metadata = computed(() => props.report.metadata)
+const summary = computed(() => props.report.summary)
+const coverage = computed(() => props.report.coverage)
+const standards = computed(() => props.report.standards)
+const tab = ref('issues')
+const tabs = { issues: '安全问题', standards: '企业规范', architecture: '架构分析', coverage: '覆盖与原件' }
+const keyword = ref('')
+const confidence = ref('')
+const ruleNames = {
+  'SC-ORG-01': '敏感信息禁止打印', 'SC-ORG-02': '敏感信息禁止明文存储',
+  'SC-ORG-03': '敏感信息必须加密传输', 'SC-ORG-04': '禁止 IPv4 全零监听',
+  'SC-ORG-05': '安全用途使用密码学安全随机数', 'SC-ORG-06': '不得仅用注释停用功能',
+  'SC-ORG-07': '禁止私有加解密算法', 'SC-ORG-08': '禁止不安全算法和参数',
+  'SC-ORG-09': '禁止不安全协议', 'SC-ORG-10': '日志中的个人信息必须脱敏',
+}
+const rule = ref('')
+const issues = computed(() => (standards.value?.issues ?? []).filter(i => !rule.value || i.rule === rule.value))
+watch(rule, () => { issueLimit.value = 30 })
+function matches(item) {
+  const term = keyword.value.trim().toLowerCase()
+  return !term || [item.title, item.fingerprint, item.description, ...item.evidence.map(e => e.file),
+    ...item.trace.map(t => t.file)].some(value => value.toLowerCase().includes(term))
+}
 const verdicts = { all: '全部', static_confirmed: '静态确认', needs_validation: '待验证', rejected: '已排除' }
 const severity = { critical: '严重', high: '高危', medium: '中危', low: '低危', informational: '信息' }
 const ratings = { high: '高', medium: '中', low: '低', critical: '严重', informational: '信息' }
@@ -21,17 +44,31 @@ const unitLimit = ref(50)
 const gapLimit = ref(50)
 const visible = computed(() => props.report.findings.map((item, index) => ({ item, index }))
   .filter(({ item }) => (selected.value === 'all' || selected.value === item.verdict)
-    && (!level.value || item.severity?.overall_severity === level.value)))
-watch([selected, level], () => { expanded.value = null; limit.value = 50 })
+    && (!level.value || item.severity?.overall_severity === level.value)
+    && (!confidence.value || item.confidence?.score === confidence.value) && matches(item)))
+watch([selected, level, keyword, confidence], () => { expanded.value = null; limit.value = 50 })
 function select(key) {
   level.value = ''
+  confidence.value = ''
   selected.value = key
 }
 const confirmed = item => item.review_status === 'confirmed'
 </script>
 
 <template>
-  <section class="panel findings">
+  <nav class="report-tabs" aria-label="报告内容">
+    <button v-for="(label, key) in tabs" :key="key" :aria-pressed="tab === key" @click="tab = key">
+      {{ label }}
+    </button>
+  </nav>
+  <p v-if="report.partial_reasons.length" class="summary-warning">{{ report.partial_reasons.join(' · ') }}</p>
+  <template v-if="tab === 'architecture'">
+    <Architecture v-if="report.artifact_names.includes('architecture.md')" :job-id="jobId"/>
+    <section v-else class="panel coverage"><h2>未导入架构文档</h2>
+      <p>请将同一次运行的 architecture.md 与 findings.json 一起导入，也可以直接选择运行目录。</p>
+    </section>
+  </template>
+  <section v-if="tab === 'issues'" class="panel findings">
     <div class="panel-heading">
       <div>
         <h2>审计结果</h2>
@@ -42,6 +79,15 @@ const confirmed = item => item.review_status === 'confirmed'
         <option value="">静态确认等级</option>
         <option v-for="(label, key) in severity" :key="key" :value="key">{{ label }} · {{ summary.severity[key] }}</option>
       </select>
+    </div>
+    <div class="query">
+      <input v-model="keyword" type="search" class="search" placeholder="搜索问题、指纹或文件路径" aria-label="搜索问题"/>
+      <select v-if="selected === 'all' || selected === 'static_confirmed'" v-model="confidence"
+        aria-label="置信度" @change="confidence && (selected = 'static_confirmed')">
+        <option value="">全部置信度</option>
+        <option v-for="key in ['high', 'medium', 'low']" :value="key" :key="key">{{ ratings[key] }}置信度</option>
+      </select>
+      <span class="muted" aria-live="polite">{{ visible.length }} 条</span>
     </div>
     <div class="level-filters" role="group" aria-label="按审计结论筛选">
       <button v-for="(label, key) in verdicts" :key="key" :aria-pressed="selected === key" @click="select(key)">
@@ -58,7 +104,7 @@ const confirmed = item => item.review_status === 'confirmed'
         <span><strong>{{ item.title }}</strong>
           <code>{{ item.evidence[0].file }}:{{ item.evidence[0].line }}</code>
         </span>
-        <span v-if="item.verdict !== 'rejected'" :class="['decision', {confirmed:confirmed(item)}]">
+        <span v-if="jobId !== 'example' && item.verdict !== 'rejected'" :class="['decision', {confirmed:confirmed(item)}]">
           <BadgeCheck v-if="confirmed(item)" :size="16"/>{{ confirmed(item) ? '已确认' : '待确认' }}
         </span>
         <ChevronRight class="chevron" :size="17"/>
@@ -82,7 +128,7 @@ const confirmed = item => item.review_status === 'confirmed'
           <strong>路径与证据</strong>
           <p v-for="(t, i) in item.trace" :key="i">{{ traceKinds[t.kind] }} · {{ t.scope }}　<code>{{ t.file }}:{{ t.line }}</code>　{{ t.description }}</p>
           <p v-for="(e, i) in item.evidence" :key="'e'+i">证据　<code>{{ e.file }}:{{ e.line }}</code>　{{ e.description }}</p>
-          <button v-if="item.verdict !== 'rejected'" :disabled="saving" :class="['button', confirmed(item) ? 'secondary' : 'primary']"
+          <button v-if="jobId !== 'example' && item.verdict !== 'rejected'" :disabled="saving" :class="['button', confirmed(item) ? 'secondary' : 'primary']"
             @click="$emit('confirm', index, !confirmed(item))">
             <component :is="confirmed(item) ? RotateCcw : BadgeCheck" :size="16"/>
             {{ saving ? '保存中…' : confirmed(item) ? '撤销确认' : '确认为问题' }}
@@ -93,9 +139,8 @@ const confirmed = item => item.review_status === 'confirmed'
     <button v-if="visible.length > limit" class="small-link" @click="limit += 50">显示更多（剩余 {{ visible.length - limit }} 条）</button>
   </section>
 
-  <section class="panel coverage">
+  <section v-if="tab === 'coverage'" class="panel coverage">
     <h2>审计覆盖范围</h2>
-    <p v-if="report.partial_reasons.length" class="incomplete">{{ report.partial_reasons.join(' · ') }}</p>
     <p v-if="coverage.units">共 {{ coverage.units }} 个单元 · 台账已审 {{ coverage.reviewed_files }} 个路径
       <span v-for="(n, key) in coverage.counts" :key="key"> · {{ states[key] }} {{ n }}</span>
     </p>
@@ -121,22 +166,29 @@ const confirmed = item => item.review_status === 'confirmed'
     </details>
   </section>
 
-  <section class="panel coverage">
-    <h2>企业安全规范检查</h2>
+  <section v-if="tab === 'standards'" class="panel coverage">
+    <div class="section-bar">
+      <h2>企业安全规范检查</h2>
+      <select v-if="standards" v-model="rule" aria-label="选择规范">
+        <option value="">全部规范</option>
+        <option v-for="(name, id) in ruleNames" :key="id" :value="id">{{ id }} · {{ name }}</option>
+      </select>
+    </div>
     <p v-if="!standards">未提供 standards-results.jsonl，无法统计规范偏差。</p>
     <template v-else>
       <p>文本文件 {{ standards.completed_files }} / {{ standards.files }} · 物理行 {{ standards.completed_lines }} / {{ standards.lines }} ·
         规则判定 {{ standards.completed_checks }} / {{ standards.checks }}</p>
       <p>规范偏差 {{ standards.deviations }} · 空文件 {{ standards.empty }} · 非文本 {{ standards.non_text }} · 缺口 {{ standards.gaps.length }}</p>
-      <details :open="!!standards.issues.length">
-        <summary>偏差与缺失事实（{{ standards.issues.length }} 项判定）</summary>
-        <div v-for="(issue, i) in standards.issues.slice(0, issueLimit)" :key="i" class="issue">
-          <strong>{{ issue.rule }} · {{ decisions[issue.status] }}　{{ issue.path }}:{{ issue.start }}–{{ issue.end }}</strong>
+      <details :open="!!issues.length">
+        <summary>偏差与缺失事实（{{ issues.length }} 项判定）</summary>
+        <div v-for="(issue, i) in issues.slice(0, issueLimit)" :key="i" class="issue">
+          <strong>{{ issue.rule }} {{ ruleNames[issue.rule] }} · {{ decisions[issue.status] }}　{{ issue.path }}:{{ issue.start }}–{{ issue.end }}</strong>
           <p>{{ issue.basis }}</p>
+          <p v-if="issue.verified != null">{{ issue.verified ? '已记录独立复核' : '缺少独立复核记录' }}</p>
           <p v-for="(d, j) in issue.deviations" :key="j">第 {{ d.line }} 行　{{ d.fact }}</p>
           <p v-for="(fact, j) in issue.missing" :key="'m'+j">缺失事实　{{ fact }}</p>
         </div>
-        <button v-if="standards.issues.length > issueLimit" class="small-link" @click="issueLimit += 30">显示更多判定</button>
+        <button v-if="issues.length > issueLimit" class="small-link" @click="issueLimit += 30">显示更多判定</button>
       </details>
       <details v-if="standards.gaps.length">
         <summary>覆盖缺口（{{ standards.gaps.length }}）</summary>
@@ -150,7 +202,7 @@ const confirmed = item => item.review_status === 'confirmed'
         <div class="table-wrap"><table>
           <thead><tr><th>规则</th><th v-for="label in decisions" :key="label">{{ label }}</th></tr></thead>
           <tbody><tr v-for="(counts, rule) in standards.by_rule" :key="rule">
-            <th scope="row">{{ rule }}</th><td v-for="(_, key) in decisions" :key="key">{{ counts[key] }}</td>
+            <th scope="row">{{ rule }} · {{ ruleNames[rule] }}</th><td v-for="(_, key) in decisions" :key="key">{{ counts[key] }}</td>
           </tr></tbody>
         </table></div>
       </details>
@@ -161,7 +213,14 @@ const confirmed = item => item.review_status === 'confirmed'
 <style scoped>
 .panel-heading {justify-content:space-between;flex-wrap:wrap}
 .coverage {overflow-wrap:anywhere}
-.coverage .incomplete {color:var(--amber)}
+.report-tabs,.query,.section-bar {display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.report-tabs button {background:none;border:0;padding:9px 15px;border-radius:10px;color:var(--soft);font-weight:550}
+.report-tabs button:hover {background:var(--hover)}
+.report-tabs [aria-pressed=true],.report-tabs [aria-pressed=true]:hover {background:var(--accent);color:var(--ink)}
+.summary-warning {color:var(--amber);margin:0 0 16px;font-size:13px}
+.query {margin-top:16px;font-size:13px}
+.query input {flex:1 1 230px}
+select {max-width:100%}
 .artifacts {display:flex;flex-wrap:wrap;gap:12px 18px;margin-top:12px}
 .artifacts a {font-size:12px}
 .issue {padding:12px 16px;background:var(--subtle);border-radius:10px;margin:0 0 12px}

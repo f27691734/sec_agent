@@ -7,14 +7,25 @@ const emit = defineEmits(['imported'])
 const names = ['findings.json', 'run-metadata.json', 'coverage-ledger.json', 'standards-results.jsonl',
   'REPORT.md', 'FINDINGS-DETAIL.md', 'NEEDS-VALIDATION.md', 'architecture.md']
 const dialog = ref()
+const target = ref(null)
 const input = ref()
+const folder = ref()
+function pickFolder(event) {
+  // Never send source files, nested agent replies, logs or other runs.
+  const root = Array.from(event.target.files).filter(file =>
+    file.webkitRelativePath.split('/').length === 2 && names.includes(file.name))
+  event.target.value = ''
+  choose(root)
+  if (!root.length) error.value = '请选择含 findings.json 的单次运行目录，例如 run-1。'
+}
 const visible = ref(false)
 const files = ref([])
 const busy = ref(false)
 const error = ref('')
 const zipped = computed(() => files.value.length === 1 && /\.zip$/i.test(files.value[0].name))
 const bytes = computed(() => files.value.reduce((sum, file) => sum + file.size, 0))
-function open() {
+function open(job = null) {
+  target.value = job
   error.value = ''
   files.value = []
   visible.value = true
@@ -23,8 +34,11 @@ function open() {
 defineExpose({ open })
 
 function pick(event) {
-  files.value = Array.from(event.target.files)
+  choose(Array.from(event.target.files))
   event.target.value = ''
+}
+function choose(chosenFiles) {
+  files.value = chosenFiles
   error.value = ''
   if (bytes.value > props.limit) {
     error.value = '报告大小超过上限，请精简导入的文件。'
@@ -56,7 +70,9 @@ async function submit() {
       body = JSON.stringify(contents)
     }
     const filename = zipped.value ? files.value[0].name : 'findings.json'
-    const job = await props.request('/api/audits/import?' + new URLSearchParams({ filename }), {
+    const params = new URLSearchParams({ filename })
+    if (target.value) params.set('target', target.value.id)
+    const job = await props.request('/api/audits/import?' + params, {
       method: 'POST', headers: { 'Content-Type': zipped.value ? 'application/zip' : 'application/json' }, body,
     })
     dialog.value.close()
@@ -77,13 +93,16 @@ async function submit() {
         <h2 id="import-title">导入报告</h2>
         <button class="icon-button" :disabled="busy" aria-label="关闭导入窗口" @click="dialog.close()"><X :size="21"/></button>
       </div>
+      <p v-if="target"><strong>{{ target.name }}</strong> · {{ target.scan_mode }}<br/>请核对项目和版本，提交后不能覆盖此任务的报告。</p>
       <p>选择同一次审计的输出文件，或一个包含这些文件的 ZIP 包。导入只读取结果，不会启动扫描。</p>
       <p><strong>必选</strong>　findings.json<br/>可一并选择运行信息、覆盖台账、规范记录和原始 Markdown 报告。</p>
       <details>
         <summary>可选文件与统计口径</summary>
         <p>run-metadata.json 提供审计档位和运行状态，coverage-ledger.json 提供覆盖情况。统计文件、行数和规范偏差时请带上 standards-results.jsonl。</p>
-        <p>可附带 REPORT.md、FINDINGS-DETAIL.md、NEEDS-VALIDATION.md 和 architecture.md。ZIP 内其他文件不会保存。</p>
+        <p>可附带 REPORT.md、FINDINGS-DETAIL.md、NEEDS-VALIDATION.md 和 architecture.md。架构文档可在报告页直接阅读。ZIP 内其他文件不会保存。</p>
       </details>
+      <input v-if="visible" ref="folder" hidden type="file" webkitdirectory multiple @change="pickFolder"/>
+      <button type="button" class="small-link" :disabled="busy" @click="folder.click()">选择运行目录（仅上传当前层的报告文件）</button>
       <input v-if="visible" ref="input" hidden type="file" multiple accept=".zip,.json,.jsonl,.md" @change="pick"/>
       <button class="file-picker" :disabled="busy" @click="input.click()">
         <FileInput :size="20"/>

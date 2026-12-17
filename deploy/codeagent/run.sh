@@ -7,16 +7,16 @@ image="${R0_IMAGE:-sn0w1e/agent-base:py312-ca1.2615.02.05-r1}"
 name="${SEC_AGENT_INSTANCE:-secagent-ca}"
 port="${SEC_AGENT_PORT:-8089}"
 [[ $name =~ ^[a-z][a-z0-9-]{1,38}$ ]] || exit 2
-network="$name-net"
 web="$name-web"
-bridge="$name-cli"
 volume="$name-data"
 label="secagent.ca.instance=$name"
 only_local=(--pull=never --entrypoint python --label "$label")
 common=("${only_local[@]}" --init --user 10001:10001 --security-opt no-new-privileges
         --cap-drop ALL --log-opt max-size=10m --log-opt max-file=3 --env PYTHONDONTWRITEBYTECODE=1)
-app=(--mount "type=bind,src=$root/app,dst=/app,readonly" --workdir /app --env PYTHONPATH=/app/deps
-     --env AUDIT_RUNTIME=codeagent --env AUDIT_WORKFLOW_MODE=controls)
+app=(--mount "type=bind,src=$root/app,dst=/app,readonly" --workdir /app --env PYTHONPATH=/app/deps)
+for key in AUDIT_RETENTION_DAYS AUDIT_UPLOAD_MIB AUDIT_EXPANDED_MIB AUDIT_FILE_MIB AUDIT_ENTRY_LIMIT; do
+  if [[ -n ${!key:-} ]]; then app+=(--env "$key"); fi
+done
 
 # Keep operator files outside both the versioned bundle and the container mounts.
 skills_dir() {
@@ -39,15 +39,6 @@ skills_dir() {
 check_image() {
   docker image inspect "$image" --format '{{.Id}} {{.Os}}/{{.Architecture}}'
   [[ $(docker image inspect "$image" --format '{{.Os}}/{{.Architecture}}') == linux/amd64 ]]
-  [[ -n ${R0_CAC_DIR:-} && $R0_CAC_DIR == /* && -d $R0_CAC_DIR && ! -L $R0_CAC_DIR ]] ||
-    { echo 'Set R0_CAC_DIR to an absolute, dedicated login directory' >&2; exit 2; }
-  [[ $(stat -c '%u:%a' "$R0_CAC_DIR") == 10001:700 ]] ||
-    { echo 'cac_permissions_invalid (expected 10001:700)' >&2; exit 2; }
-  cli=(--mount "type=bind,src=$root/cli,dst=/bridge,readonly" --workdir /bridge
-       --mount "type=bind,src=$R0_CAC_DIR,dst=/home/runner/.cac"
-       --env AUDIT_CODEAGENT_BIN=/home/runner/codeagentcli/codeagent
-       --env "REVIEW_IDLE_SECONDS=${REVIEW_IDLE_SECONDS:-480}"
-       --memory 2g --cpus 1 --pids-limit 128)
 }
 offline_check() {
   local dir
@@ -60,40 +51,25 @@ offline_check() {
   fi
   check_image
   docker run --rm "${common[@]}" "${app[@]}" --network none "$image" launcher.py check
-  docker run --rm "${common[@]}" "${cli[@]}" --network none "$image" -m ca_bridge.server check
 }
 owned() {
   [[ $(docker inspect --type container -f '{{index .Config.Labels "secagent.ca.instance"}}' "$1" 2>/dev/null) == "$name" ]]
 }
 stop_owned() {
-  for container in "$web" "$bridge"; do
-    if owned "$container"; then
-      docker stop "$container"
-      docker rm "$container"
-    fi
-  done
+  if owned "$web"; then
+    docker stop "$web"
+    docker rm "$web"
+  fi
 }
 case "${1:-check}" in
   skills-dir) skills_dir ;;
-  check) offline_check ;;
-  smoke)
-    check_image
-    if owned "$bridge"; then
-      echo 'Use verify with a running service. Do not share the login with a second CLI.' >&2
+  check|smoke) offline_check ;;
+  up)
+    if docker container inspect "$web" >/dev/null 2>&1; then
+      echo "Existing container: $web. Check status before upgrading." >&2
       exit 1
     fi
-    docker run --rm "${common[@]}" "${cli[@]}" --network "${R0_NETWORK:-bridge}" "$image" -m ca_bridge.server smoke
-    ;;
-  up)
-    for container in "$web" "$bridge"; do
-      if docker container inspect "$container" >/dev/null 2>&1; then
-        echo "Existing container: $container. Check status before upgrading." >&2
-        exit 1
-      fi
-    done
     offline_check
-    docker network inspect "$network" >/dev/null 2>&1 || docker network create --internal --label "$label" "$network"
-    [[ $(docker network inspect -f '{{index .Labels "secagent.ca.instance"}}' "$network") == "$name" ]]
     docker volume inspect "$volume" >/dev/null 2>&1 || docker volume create --label "$label" "$volume"
     [[ $(docker volume inspect -f '{{index .Labels "secagent.ca.instance"}}' "$volume") == "$name" ]]
     docker run --rm "${only_local[@]}" --network none --user 0:0 --mount "type=volume,src=$volume,dst=/data" "$image" -c '
@@ -102,21 +78,9 @@ if not os.path.lexists("/data/db"):
     os.mkdir("/data/db", 0o700)
     os.chown("/data/db", 10001, 10001)
 '
-    if [[ -z ${AUDIT_CODEAGENT_KEY:-} ]]; then
-      AUDIT_CODEAGENT_KEY=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
-    fi
-    export AUDIT_CODEAGENT_KEY
-    [[ ${#AUDIT_CODEAGENT_KEY} -ge 32 ]] || { echo bridge_key_invalid >&2; exit 2; }
-    docker run -d --name "$bridge" "${common[@]}" "${cli[@]}" --env AUDIT_CODEAGENT_KEY \
-      --network "$network" --network-alias codeagent "$image" -m ca_bridge.server serve
-    docker network connect "${R0_NETWORK:-bridge}" "$bridge"
-    if [[ -n ${AUDIT_CONTROLS_FILE:-} ]]; then
-      app+=(--mount "type=bind,src=$AUDIT_CONTROLS_FILE,dst=/policy.json,readonly" --env AUDIT_CONTROLS_FILE=/policy.json)
-    fi
-    docker run -d --name "$web" "${common[@]}" "${app[@]}" --env AUDIT_CODEAGENT_KEY \
+    docker run -d --name "$web" "${common[@]}" "${app[@]}" \
       --network bridge -p "127.0.0.1:$port:8765" --mount "type=volume,src=$volume,dst=/data" \
       --env AUDIT_DATA_DIR=/data/db "$image" launcher.py serve
-    docker network connect "$network" "$web"
     docker exec "$web" python launcher.py status
     echo "http://127.0.0.1:$port"
     ;;

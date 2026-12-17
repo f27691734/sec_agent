@@ -14,7 +14,7 @@ const scanModes = {
   deep: { label: '深度审计', icon: Layers },
   standard: { label: '标准审计', icon: ListChecks },
   quick: { label: '快速审计', icon: Zap },
-  threat: { label: '威胁分析', icon: Radar },
+  threat: { label: '威胁建模', icon: Radar },
 }
 const scanMode = ref('standard')
 const fileInput = ref()
@@ -34,6 +34,7 @@ const saving = ref(false)
 const serviceError = ref('')
 const dialog = ref()
 const importDialog = ref()
+const reportView = ref()
 const dialogType = ref('')
 const dark = ref(document.documentElement.dataset.theme === 'dark')
 const search = ref('')
@@ -46,38 +47,36 @@ let hideToast
 let loading = false
 
 const labels = {
-  uploading: '上传中', queued: '排队中', running: '审计中',
-  completed: '已完成', partial: '部分覆盖', failed: '失败',
+  waiting: '待提交结果', draft: '草稿', completed: '已完成', partial: '部分覆盖',
 }
 
-const isCodeAgent = computed(() => health.value?.runtime === 'codeagent')
-const clientName = computed(() => isCodeAgent.value ? 'CodeAgent' : 'OpenCode')
-
 const example = {
-  id: 'example', name: 'example-service.zip', status: 'completed', bytes: 31024,
+  id: 'example', mode: 'audit', name: 'example-service.zip', status: 'partial', scan_mode: 'standard',
   report: {
-    method: '基于源代码的静态审查', engine: 'Cloudflare security-audit-skill + OpenCode',
-    reviewed: ['src/release.ts'],
-    planned_files: 1, gaps: [], skipped: {},
+    partial_reasons: ['仅作展示，不计入看板统计。'],
+    metadata: { scope_paths: ['src/release.ts'] }, coverage: { unresolved: [] }, artifact_names: [],
+    summary: { found: 1, confirmed: 0, static_confirmed: 0, needs_validation: 1, rejected: 0,
+      severity: { critical: 0, high: 0, medium: 0, low: 0, informational: 0 } },
     findings: [{
-      severity: 'low', title: '发布审计记录可追溯', path: 'src/release.ts', line: 24,
-      control_id: 'AUDIT-TRACE',
-      observation: '示例中的正式发布记录只保存版本与操作人，缺少关联变更单号。',
+      verdict: 'needs_validation', fingerprint: 'DEMO-001', title: '发布审计记录可追溯',
+      description: '示例中的正式发布记录只保存版本与操作人，缺少关联变更单号。',
+      claimed_root_cause: '记录字段可能不完整', blockers: ['变更系统是否另有记录尚待核实。'],
+      evidence: [{ file: 'src/release.ts', line: 24, description: '记录版本和操作人。' }], trace: [],
     }],
   },
 }
 
-
+const retention = computed(() => health.value?.retention_days == null ? '' :
+  health.value.retention_days ? '记录保留 ' + health.value.retention_days + ' 天' : '记录保留至手动删除')
 const dashboard = computed(() => page.value === 'upload')
 const recent = computed(() => dashboard.value ? jobs.value.slice(0, 5) : jobs.value.filter(job =>
   (status.value === 'all' || job.status === status.value) &&
   job.name.toLowerCase().includes(search.value.trim().toLowerCase())))
-const active = job => ['uploading', 'queued', 'running'].includes(job?.status)
 const limit = computed(() => size(health.value?.upload_limit_bytes || MAX_SIZE))
 const serviceLabel = computed(() => {
   if (serviceError.value) return '服务离线'
   if (!health.value) return '检查服务'
-  return clientName.value + (health.value.ready ? ' 已就绪' : ' 未就绪')
+  return '服务已就绪'
 })
 function explain(kind) {
   dialogType.value = kind
@@ -98,6 +97,7 @@ function notify(message) {
 
 async function request(path, options) {
   const response = await fetch(path, { cache: 'no-store', ...options })
+  if (response.status === 204) return
   const data = await response.json()
   if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : '请求失败，请重试。')
   return data
@@ -109,17 +109,14 @@ async function refresh(manual = false, silent = false) {
   loading = true
   refreshing.value = manual
   try {
-    const job = current.value
-    const [nextHealth, nextJobs, counts, detail] = await Promise.all([
+    const [nextHealth, nextJobs, counts] = await Promise.all([
       request('/api/health'), request('/api/audits'), request('/api/dashboard'),
-      active(job) ? request('/api/audits/' + job.id) : null,
     ])
     if (serial !== refreshId) return
     health.value = nextHealth
     jobs.value = nextJobs
     totals.value = counts
     updated.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
-    if (detail && current.value?.id === detail.id) current.value = detail
     serviceError.value = ''
     if (manual && !silent) notify('看板已更新')
   } catch {
@@ -156,11 +153,13 @@ function onDrop(event) {
 }
 
 async function submit() {
-  if (!selectedFile.value || submitting.value || !health.value?.ready || serviceError.value) return
+  if (!selectedFile.value || submitting.value || !health.value || serviceError.value) return
   submitting.value = true
   error.value = ''
   try {
-    const params = new URLSearchParams({ filename: selectedFile.value.name, scan_mode: scanMode.value })
+    const mode = scanMode.value === 'threat' ? 'threat' : 'audit'
+    const params = new URLSearchParams({ filename: selectedFile.value.name, mode })
+    if (mode === 'audit') params.set('profile', scanMode.value)
     const job = await request('/api/audits?' + params.toString(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/octet-stream' },
@@ -179,16 +178,32 @@ async function submit() {
 
 
 function navigate(destination) {
+  if (destination !== 'report') {
+    if (submitting.value || saving.value) return
+    if (current.value && reportView.value?.canLeave() === false) return
+    current.value = null
+  }
   page.value = destination
   error.value = ''
   dragging.value = false
-  if (destination !== 'report') current.value = null
   window.scrollTo(0, 0)
 }
 function show(job) {
-  previous = page.value === 'history' ? 'history' : 'upload'
+  if (page.value !== 'report') previous = page.value === 'history' ? 'history' : 'upload'
   current.value = job
   navigate('report')
+}
+
+async function updatedJob(job) {
+  current.value = job
+  await refresh(true, true)
+}
+
+async function deleted() {
+  current.value = null
+  navigate(previous)
+  await refresh(true, true)
+  notify('任务已删除')
 }
 
 async function imported(job) {
@@ -226,7 +241,7 @@ async function confirm(index, confirmed) {
     const row = jobs.value.find(item => item.id === job.id)
     const count = job.report.findings.filter(item => item.review_status === 'confirmed').length
     if (row) row.confirmed = count
-    if (job.report.source === 'sn0w1e_skill') job.report.summary.confirmed = count
+    job.report.summary.confirmed = count
     notify(confirmed ? '已确认为问题，看板已更新' : '已撤销确认，看板已更新')
   } catch (cause) {
     if (job === current.value) error.value = cause.message
@@ -277,8 +292,8 @@ onUnmounted(() => {
         <button :aria-current="!dashboard ? 'page' : null" @click="navigate('history')">审计记录</button>
       </nav>
       <div class="toolbar">
-        <button class="service" :title="serviceError || health?.reason || '查看服务状态'" @click="explain('help')">
-          <span :class="['indicator', {ready:health?.ready && !serviceError}]"></span>{{ serviceLabel }}
+        <button class="service" :title="serviceError || '查看服务状态'" @click="explain('help')">
+          <span :class="['indicator', {ready:health && !serviceError}]"></span>{{ serviceLabel }}
         </button>
         <span class="divider"></span>
         <button class="icon-button" :aria-label="dark?'切换浅色模式':'切换深色模式'" :title="dark?'浅色模式':'深色模式'" @click="toggleTheme">
@@ -292,7 +307,9 @@ onUnmounted(() => {
   <main class="container">
     <p v-if="serviceError" role="alert" class="notice"><CircleAlert :size="16"/>{{ serviceError }}</p>
     <Transition name="page" mode="out-in">
-      <AuditReport v-if="page === 'report' && current" key="report" :current="current"
+      <AuditReport v-if="page === 'report' && current" ref="reportView" :key="current.id" :current="current"
+        :phases="health?.phases" :request="request" @import="importDialog.open(current)"
+        @updated="updatedJob" @deleted="deleted"
         :scan-mode-label="scanModes[current.scan_mode]?.label"
         :labels="labels" :saving="saving" :error="error" @back="navigate(previous)" @confirm="confirm"/>
       <div v-else :key="page">
@@ -324,7 +341,7 @@ onUnmounted(() => {
                 </div>
                 <div v-else key="selected">
                   <h2 class="selected-file" :title="selectedFile.name">{{ dragging ? '松开以替换源码包' : selectedFile.name }}</h2>
-                  <p>{{ size(selectedFile.size) }} · 源码片段将发送至配置的模型服务</p>
+                  <p>{{ size(selectedFile.size) }} · 上传包处理后自动清理</p>
                 </div>
               </Transition>
               <fieldset class="scan-modes" aria-label="扫描模式" aria-describedby="scan-mode-note" :disabled="submitting">
@@ -333,25 +350,24 @@ onUnmounted(() => {
                   <span><component :is="mode.icon" :size="16" aria-hidden="true"/>{{ mode.label }}</span>
                 </label>
               </fieldset>
-              <p id="scan-mode-note">所选模式会随任务保存，当前均执行规范审查。</p>
+              <p id="scan-mode-note">{{ scanMode === 'threat' ? '打开已有威胁模型，或根据项目文件清单生成草稿。' : '六阶段审计由你手动记录进度并提交报告。' }}</p>
               <div v-if="!selectedFile" class="row upload-actions">
                 <button class="button primary" @click="fileInput.click()"><Upload :size="16"/>上传源码包</button>
                 <button class="button secondary" @click="show(example)">示例报告<ArrowUpRight :size="16"/></button>
               </div>
               <div v-else class="row upload-actions">
-                <button class="button primary" :disabled="submitting || !health?.ready || !!serviceError" @click="submit">
-                  <LoaderCircle v-if="submitting" class="spinning" :size="17"/>{{ submitting ? '正在上传…' : '开始审计' }}
+                <button class="button primary" :disabled="submitting || !health || !!serviceError" @click="submit">
+                  <LoaderCircle v-if="submitting" class="spinning" :size="17"/>{{ submitting ? '正在上传…' : scanMode === 'threat' ? '打开模型草稿' : '创建审计任务' }}
                   <ArrowRight v-if="!submitting" :size="17"/>
                 </button>
                 <button class="button secondary" :disabled="submitting" @click="pick(null)"><X :size="17"/>移除文件</button>
               </div>
             </div>
           </section>
-          <p class="notice" v-if="selectedFile && health?.reason" role="alert"><CircleAlert :size="16"/>{{ health.reason }}</p>
           <p class="notice" v-if="error" role="alert"><CircleAlert :size="16"/>{{ error }}</p>
         </template>
         <div v-else class="page-title">
-          <div><h1>审计记录</h1><p>最近 30 条任务 · 报告保留 7 天</p></div>
+          <div><h1>审计记录</h1><p>共 {{ jobs.length }} 条任务 · {{ retention }}</p></div>
           <div class="row">
             <button class="button secondary" @click="importDialog.open()"><FileInput :size="16"/>导入报告</button>
             <button class="button primary" @click="navigate('upload')"><Plus :size="17"/>新建审计</button>
@@ -391,7 +407,7 @@ onUnmounted(() => {
             <button v-for="job in recent" :key="job.id" class="job-row job-grid" @click="openJob(job)">
               <span class="row job-name"><FileArchive :size="19"/><span>
                 <strong :title="job.name">{{ job.name }}</strong>
-                <small><template v-if="job.source">导入 · </template>{{ size(job.bytes) }}<template v-if="scanModes[job.scan_mode]"> · {{ scanModes[job.scan_mode].label }}</template></small>
+                <small><template v-if="job.source">导入 · </template>{{ size(job.bytes) }}<template v-if="job.mode === 'threat'"> · 威胁建模</template><template v-else-if="scanModes[job.scan_mode]"> · {{ scanModes[job.scan_mode].label }}</template></small>
               </span></span>
               <span><span :class="['badge', job.status]">{{ labels[job.status] }}</span></span>
               <span data-title="文件">{{ job.files?.toLocaleString() ?? '—' }}</span>
@@ -415,21 +431,20 @@ onUnmounted(() => {
         <button class="icon-button" aria-label="关闭" @click="dialog.close()"><X :size="21"/></button>
       </div>
       <template v-if="dialogType === 'metrics'">
-        <p>看板按已结束的完整或部分覆盖任务累计。同一文件在不同任务中复扫会分别计数，示例和运行中任务不计入。</p>
-        <p>只统计已完成单元的文件和物理行数，包含空行及注释。缺失行数的历史文件不计入行数。</p>
+        <p>看板累计完整或部分覆盖的六阶段报告。不同任务分别计数，示例、待提交任务和威胁模型不计入。</p>
         <p>发现问题取自报告的问题列表。打开问题详情点击“确认为问题”后才计入已确认数，可撤销。</p>
         <p>导入报告中的静态确认和待验证项计入发现问题，已排除项和规范偏差单独统计。文件数和行数取自规范记录中已完成的部分。缺少规范记录时只统计台账中的已审路径。</p>
-        <p>报告保留 7 天，过期后累计数保留。升级前已清理的报告无法补算。</p>
+        <p>{{ retention }}。到期后保留累计数，手动删除任务会一并删除该任务的统计。</p>
       </template>
       <template v-else>
         <p class="engine-detail">{{ serviceLabel }}</p>
-        <p v-if="serviceError || health?.reason">{{ serviceError || health.reason }}</p>
-        <p>选择或拖入源码包，选择扫描模式后点击“开始审计”。所选模式会显示在审计记录和报告页。当前所有任务都执行规范审查，源码片段会发给已配置的模型。</p>
-        <p>审计在后台运行。可从审计记录打开报告，确认问题或下载 JSON、Markdown。</p>
-        <p>已有 sn0w1e_skill 结果可直接点击“导入报告”。导入无需模型服务，可在详情页下载原始文件。</p>
+        <p v-if="serviceError">{{ serviceError }}</p>
+        <p>选择或拖入源码包。快速、标准、深度是六阶段审计的三个档位。创建任务后手动记录进度，点击“提交审计结果”关联已有报告。上传不会自动启动审计。</p>
+        <p>已有六阶段报告也可直接导入。打开审计记录可查看问题、架构分析、企业规范和覆盖范围，确认问题或下载原件。</p>
+        <p>选择“威胁建模”后打开模型草稿，可编辑、预览和下载。上传包处理后自动清理。</p>
         <div class="dialog-links">
-          <a class="small-link" href="https://github.com/cloudflare/security-audit-skill" target="_blank" rel="noopener noreferrer"><Github :size="16"/> Cloudflare 审计技能</a>
-          <a v-if="offlinePackage" class="small-link" :href="offlinePackage" download><ArrowDownToLine :size="16"/> 下载 CodeAgent 离线包</a>
+          <a class="small-link" href="https://github.com/f27691734/sec_agent" target="_blank" rel="noopener noreferrer"><Github :size="16"/> Sec Agent 项目</a>
+          <a v-if="offlinePackage" class="small-link" :href="offlinePackage" download><ArrowDownToLine :size="16"/> 下载离线包</a>
         </div>
       </template>
     </div>

@@ -56,22 +56,22 @@ h1 {font-size:25px;letter-spacing:-.02em}
 h2 {font-size:19px}
 code {font-family:"SFMono-Regular",Consolas,monospace;font-size:12px;overflow-wrap:anywhere}
 .container {width:min(1080px, calc(100% - 96px));margin:0 auto}
-.row,.brand,nav,nav button,.toolbar,.topbar-inner,.service,.button,.small-link,.page-title,
+.row,.brand,.topbar nav,.topbar nav button,.toolbar,.topbar-inner,.service,.button,.small-link,.page-title,
 .section-bar,.panel-heading,.badge,.decision,.metric-label {display:flex;align-items:center}
 .row {gap:9px}
 .muted,.updated,.panel-heading p,.page-title p {color:var(--muted)}
 .topbar {background:var(--panel);border-bottom:1px solid var(--line)}
 .topbar-inner {height:68px}
 .brand {font:600 21px "Segoe UI",Arial,sans-serif;letter-spacing:-.8px;gap:10px;white-space:nowrap;color:var(--accent)}
-nav {height:100%;margin-left:56px;gap:32px}
-nav button {color:var(--muted);position:relative;height:100%;font-size:14px;font-weight:500}
-nav button:hover,.service:hover,.small-link:hover {color:var(--accent)}
-nav button::after {
+.topbar nav {height:100%;margin-left:56px;gap:32px}
+.topbar nav button {color:var(--muted);position:relative;height:100%;font-size:14px;font-weight:500}
+.topbar nav button:hover,.service:hover,.small-link:hover {color:var(--accent)}
+.topbar nav button::after {
   content:"";position:absolute;bottom:-1px;left:0;right:0;height:2px;
   background:var(--accent);transform:scaleX(0);transition:transform .18s;
 }
-nav [aria-current] {color:var(--accent);font-weight:600}
-nav [aria-current]::after {transform:scaleX(1)}
+.topbar nav [aria-current] {color:var(--accent);font-weight:600}
+.topbar nav [aria-current]::after {transform:scaleX(1)}
 .toolbar {gap:4px;margin-left:auto}
 .service {gap:8px;color:var(--soft);font-size:13px;white-space:nowrap}
 .indicator {width:7px;height:7px;border-radius:50%;background:var(--amber)}
@@ -182,9 +182,8 @@ main {padding:39px 0 64px}
 .badge {display:inline-flex;gap:7px}
 .badge::before {content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
 .badge.completed::before {background:#679b7a}
-.badge.partial::before {background:var(--amber)}
-.badge.failed,.severity.critical {color:var(--danger)}
-.badge.running::before {animation:pulse 1.6s infinite}
+.badge.partial::before,.badge.waiting::before {background:var(--amber)}
+.severity.critical {color:var(--danger)}
 .severity {padding:4px 8px;border-radius:6px;background:color-mix(in srgb,currentColor 7%,transparent)}
 .severity.medium,.severity.high {color:var(--amber)}
 .confirmed {color:var(--success)}
@@ -263,7 +262,7 @@ dialog::backdrop {background:#201f1b45;backdrop-filter:blur(2px)}
 
 @media(max-width:1000px) {
   .container {width:calc(100% - 64px)}
-  nav {margin-left:36px;gap:22px}
+  .topbar nav {margin-left:36px;gap:22px}
   .job-grid {padding:0 18px;gap:10px}
   .metric {padding-inline:24px}
   .metric-value strong {font-size:min(32px, calc(100cqi / (var(--chars) * .53)))}
@@ -283,8 +282,8 @@ dialog::backdrop {background:#201f1b45;backdrop-filter:blur(2px)}
   .container {width:calc(100% - 40px)}
   main {padding:26px 0 36px}
   .topbar-inner {flex-wrap:wrap;height:auto;padding-top:12px;row-gap:6px}
-  nav {order:3;width:100%;margin:0;height:42px;gap:24px}
-  nav button {font-size:13px}
+  .topbar nav {order:3;width:100%;margin:0;height:42px;gap:24px}
+  .topbar nav button {font-size:13px}
   .section-bar {margin-bottom:14px}
   .metrics {grid-template-columns:repeat(2,minmax(0,1fr));padding:0}
   .metric {padding:18px 22px}

@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from backend import main, review
+from backend import main
 
 
 def sample():
@@ -69,13 +69,9 @@ def package(files):
 
 class ImportTests(unittest.TestCase):
     def setUp(self):
-        root = self.enterContext(tempfile.TemporaryDirectory(dir="work"))
+        root = self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(patch.object(main, "DATA", Path(root).resolve()))
-        self.enterContext(patch.object(review, "RUNTIME", "codeagent"))
-        self.enterContext(patch.object(review, "unavailable", side_effect=AssertionError("unexpected runtime check")))
-        self.enterContext(patch.object(review, "review", side_effect=AssertionError("unexpected scan")))
         self.client = self.enterContext(TestClient(main.app))
-        self.enterContext(patch.object(main.app.state.executor, "submit", side_effect=AssertionError("queued job")))
 
     def upload(self, data):
         return self.client.post("/api/audits/import", content=data, headers={"Content-Type": "application/zip"})
@@ -173,6 +169,40 @@ class ImportTests(unittest.TestCase):
         del data["standards-results.jsonl"]
         self.assertEqual(self.client.post("/api/audits/import", json=data).status_code, 201)
         self.assertEqual(self.client.get("/api/dashboard").json()["files_without_lines"], 1)
+
+    def test_architecture_preview_is_scoped_bounded_and_preserves_original(self):
+        for content, expected in [(None, 404), (" ", 404), ("a" * (256 * 1024 + 1), 413),
+                                  ("\ufeff## 项目结构\n\n一", 200), ("## 项目结构\n\n二", 200)]:
+            with self.subTest(expected=expected):
+                data = {"findings.json": []}
+                if content is not None:
+                    data["architecture.md"] = content
+                job = self.client.post("/api/audits/import", json=data).json()
+                base = "/api/audits/" + job["id"]
+                res = self.client.get(base + "/architecture")
+                self.assertEqual(res.status_code, expected)
+                if expected == 200:
+                    self.assertEqual(res.json(), {"format": "markdown", "content": content.lstrip("\ufeff")})
+                    self.assertEqual(res.headers["cache-control"], "no-store")
+                if content is not None:
+                    self.assertEqual(self.client.get(base + "/artifacts/architecture.md").content, content.encode())
+
+    def test_independent_review_label_requires_distinct_author(self):
+        for author, verified in [("a1", True), ("a2", False), (None, False)]:
+            data = sample()
+            row = data["standards-results.jsonl"][1]
+            row["agent_id"] = author
+            job = self.client.post("/api/audits/import", json=data).json()
+            self.assertEqual(job["report"]["standards"]["issues"][0]["verified"], verified)
+            self.assertEqual(job["status"], "completed" if verified else "partial")
+
+    def test_invalid_trace_and_severity(self):
+        item = sample()["findings.json"][1]
+        step = item["trace"][0]
+        for record in [dict(item, trace=[dict(step, kind="propagation")]),
+                       dict(item, trace=[step, dict(step, kind="propagation")]),
+                       dict(item, severity=dict(item["severity"], overall_severity="critical"))]:
+            self.assertEqual(self.client.post("/api/audits/import", json=[record]).status_code, 422)
 
     def test_invalid_results_rollback(self):
         records = sample()["findings.json"]

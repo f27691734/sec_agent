@@ -89,12 +89,13 @@ def standards_summary(data: bytes) -> tuple[dict, list[str]]:
                     seen.add(key)
                 counts["deviations"] += len(check.deviations)
                 issues.append({"rule": rule, "path": path, "start": row.start, "end": row.end,
+                               "verified": bool(row.agent_id and row.verified_by and row.agent_id != row.verified_by),
                                **check.model_dump()})
             if complete:
                 counts["completed_lines"] += length
             else:
                 incomplete.add(path)
-            if needs_review and (not row.verified_by or row.verified_by == row.agent_id):
+            if needs_review and (not row.agent_id or not row.verified_by or row.verified_by == row.agent_id):
                 gaps.append({"path": path, "reason": f"第 {row.start}–{row.end} 行缺少独立复核"})
     except ValidationError as exc:
         raise ArchiveError(f"standards-results.jsonl 第 {number} 行格式错误。") from exc
@@ -117,6 +118,7 @@ def parse_document(files, name, default, validate):
         raise ArchiveError(f"{name} 字段格式与审计结果不符。") from exc
 
 
+# 六阶段各阶段和数据流见 sixphase.py 的中文注释。
 def imported_report(files: dict[str, bytes]) -> dict:
     """Normalize an existing run without reading a repository or calling a scanner."""
     records = parse_document(files, "findings.json", b"", FINDINGS.validate_python)
@@ -242,16 +244,12 @@ def imported_markdown(job: dict) -> str:
 
 def record(db: sqlite3.Connection, job_id: str, report: dict):
     files = len(report.get("reviewed", []))
-    lines = report.get("reviewed_lines") if files else 0
-    findings = report.get("findings") or report.get("six_phase_findings", [])
-    if report.get("source") == "sn0w1e_skill":
-        # A partially reviewed file can contribute complete ranges, but not a whole file.
-        lines = report.get("reviewed_lines")
-        findings = [item for item in findings if item["verdict"] != "rejected"]
-        db.execute("""INSERT OR IGNORE INTO import_counts
-            (job_id, static_confirmed, needs_validation, rejected, deviations)
-            VALUES (:job_id, :static_confirmed, :needs_validation, :rejected, :deviations)""",
-            {"job_id": job_id, **report["summary"]})
+    lines = report.get("reviewed_lines")
+    findings = [item for item in report["findings"] if item["verdict"] != "rejected"]
+    db.execute("""INSERT OR IGNORE INTO import_counts
+        (job_id, static_confirmed, needs_validation, rejected, deviations)
+        VALUES (:job_id, :static_confirmed, :needs_validation, :rejected, :deviations)""",
+        {"job_id": job_id, **report["summary"]})
     confirmed = sum(item.get("review_status") == "confirmed" for item in findings)
     db.execute("""
         INSERT INTO audit_counts(job_id, files, lines, found, confirmed)
@@ -284,7 +282,7 @@ def initialize(db: sqlite3.Connection):
     """):
         try:
             report = json.loads(row["report"])
-            if report.get("is_final", True):
+            if report.get("source") == "sn0w1e_skill":
                 record(db, row["id"], report)
         except (json.JSONDecodeError, TypeError, AttributeError):
             logging.getLogger(__name__).warning("Skipping unreadable historical report %s", row["id"])
@@ -297,7 +295,7 @@ def totals(db: sqlite3.Connection) -> dict:
                COALESCE(SUM(found), 0) AS found,
                COALESCE(SUM(confirmed), 0) AS confirmed,
                COALESCE(SUM(CASE WHEN lines IS NULL THEN files ELSE 0 END), 0) AS files_without_lines
-        FROM audit_counts
+        FROM audit_counts JOIN import_counts USING(job_id)
     """).fetchone())
     imports = db.execute("""
         SELECT count(*) AS reports, SUM(static_confirmed) AS static_confirmed,

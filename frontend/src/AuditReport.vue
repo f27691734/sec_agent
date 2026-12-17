@@ -1,160 +1,141 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import ImportedReport from './ImportedReport.vue'
+import { renderArchitecture } from './architecture'
 import {
-  Activity, ArrowDownToLine, ArrowLeft, BadgeCheck, Check, ChevronRight, CircleAlert, FileArchive,
-  RotateCcw,
+  ArrowDownToLine, ArrowLeft, Check, FileArchive, FileInput, Trash2,
 } from 'lucide-vue-next'
 
-const props = defineProps({ current: Object, labels: Object, scanModeLabel: String, saving: Boolean, error: String })
-defineEmits(['back','confirm'])
-const filter = ref('all')
-const expanded = ref(null)
-const verdicts = {
-  VIOLATION: '疑似不符合', COMPLIANT: '符合',
-  INSUFFICIENT_EVIDENCE: '证据不足', NOT_APPLICABLE: '不适用',
-}
-const states = { completed: '已完成', skipped: '跳过', failed: '失败', partial: '部分有效' }
-const levels = [
-  { key: 'critical', label: '严重' }, { key: 'high', label: '高危' },
-  { key: 'medium', label: '中危' }, { key: 'low', label: '低危' },
-]
-const filters = [{ key: 'all', label: '全部' }, ...levels]
-
-const active = computed(() => ['queued','running','uploading'].includes(props.current.status))
+const props = defineProps({
+  current: Object, labels: Object, scanModeLabel: String, saving: Boolean, error: String,
+  phases: Array, request: Function,
+})
+const emit = defineEmits(['back', 'confirm', 'import', 'updated', 'deleted'])
 const report = computed(() => props.current.report)
-const imported = computed(() => report.value?.source === 'sn0w1e_skill')
-const findings = computed(() => report.value?.findings || [])
-const visible = computed(() => findings.value.map((item,index) => ({item,index}))
-  .filter(({item}) => filter.value === 'all' || item.severity === filter.value))
-const confirmed = computed(() => findings.value.filter(isConfirmed).length)
-const skipped = computed(() => Object.entries(report.value?.skipped || {}))
-const canConfirm = computed(() => props.current.id !== 'example' && report.value?.is_final !== false &&
-  ['completed','partial'].includes(props.current.status))
-// A new partial snapshot can reorder findings by severity.
-watch(findings, () => { expanded.value = null })
-function isConfirmed(item) {
-  return item.review_status === 'confirmed'
+const path = computed(() => '/api/audits/' + props.current.id)
+const example = computed(() => props.current.id === 'example')
+const threat = computed(() => props.current.mode === 'threat')
+const working = ref(false)
+const failure = ref('')
+const documentText = ref(threat.value ? report.value.content : '')
+const preview = ref(false)
+const original = ref(false)
+const dirty = computed(() => threat.value && documentText.value !== report.value.content)
+const rendered = computed(() => renderArchitecture(original.value ? report.value.original : documentText.value).html)
+
+function canLeave() {
+  return !working.value && (!dirty.value || window.confirm('尚有未保存的编辑，确定离开？'))
 }
-function toggleFilter(key) {
-  filter.value = filter.value === key ? 'all' : key
-  expanded.value = null
+defineExpose({ canLeave })
+function warn(event) {
+  if (dirty.value) {
+    event.preventDefault()
+    event.returnValue = true
+  }
+}
+onMounted(() => window.addEventListener('beforeunload', warn))
+onUnmounted(() => window.removeEventListener('beforeunload', warn))
+
+async function update(suffix, options) {
+  if (working.value || props.saving) return
+  working.value = true
+  failure.value = ''
+  try {
+    const data = await props.request(path.value + suffix, options)
+    if (options.method === 'DELETE') {
+      emit('deleted')
+    } else {
+      emit('updated', data)
+      preview.value = data.status === 'completed'
+    }
+  } catch (err) {
+    failure.value = err.message
+  } finally {
+    working.value = false
+  }
+}
+function save(final) {
+  const body = JSON.stringify({ content: documentText.value, revision: report.value.revision, final })
+  update('/threat-model', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body })
+}
+function remove() {
+  if (window.confirm('永久删除该任务及其保存的所有文档？')) update('', { method: 'DELETE' })
 }
 </script>
 
 <template>
   <div class="report">
-    <button class="small-link backlink" @click="$emit('back')"><ArrowLeft :size="16"/> 返回</button>
+    <div class="section-bar">
+      <button class="small-link" :disabled="working || saving" @click="$emit('back')"><ArrowLeft :size="16"/>返回列表</button>
+      <button v-if="!example" class="small-link danger" :disabled="working || saving" @click="remove"><Trash2 :size="15"/>删除任务</button>
+    </div>
     <div class="page-title">
       <div>
-        <h1>{{ current.id === 'example' ? '示例审计报告' : '审计报告' }}</h1>
+        <h1>{{ example ? '示例审计报告' : threat ? '威胁建模' : report ? '审计报告' : '六阶段审计' }}</h1>
         <p class="row report-name"><FileArchive :size="16"/> {{ current.name }}
-          <span class="badge" :class="current.status">{{ current.id === 'example' ? '示例数据' : labels[current.status] }}</span>
+          <span class="badge" :class="current.status">{{ example ? '示例数据' : labels[current.status] }}</span>
         </p>
-        <p v-if="imported">导入自 sn0w1e_skill<template v-if="scanModeLabel"> · {{ scanModeLabel }}</template></p>
-        <p v-else-if="scanModeLabel">所选模式 · {{ scanModeLabel }}<template v-if="report?.method">　实际执行 · {{ report.method }}</template></p>
+        <p v-if="!threat && !example"><template v-if="report">导入自 sn0w1e_skill</template><template v-else>所选模式</template><template v-if="scanModeLabel"> · {{ scanModeLabel }}</template></p>
       </div>
-      <div v-if="report && current.id !== 'example'" class="row downloads">
-        <a v-if="imported" class="button secondary" :href="'/api/audits/' + current.id + '/report?format=zip'"><FileArchive :size="16"/> 原件 ZIP</a>
-        <a class="button secondary" :href="'/api/audits/' + current.id + '/report?format=json'"><ArrowDownToLine :size="16"/> JSON</a>
-        <a class="button primary" :href="'/api/audits/' + current.id + '/report'"><ArrowDownToLine :size="16"/> Markdown</a>
+      <div v-if="report && !example && !threat" class="row downloads">
+        <a class="button secondary" :href="path + '/report?format=zip'"><FileArchive :size="16"/> 原件 ZIP</a>
+        <a class="button secondary" :href="path + '/report?format=json'"><ArrowDownToLine :size="16"/> JSON</a>
+        <a class="button primary" :href="path + '/report'"><ArrowDownToLine :size="16"/> Markdown</a>
       </div>
     </div>
-    <article v-if="active" class="panel status-panel" role="status">
-      <Activity :size="22"/><div><h2>{{ current.stage }}</h2>
-      <p>任务在后台运行，可从审计记录查看进度。</p></div>
-    </article>
-    <article v-else-if="current.error" class="panel status-panel failure" role="alert">
-      <CircleAlert :size="22"/><div><h2>{{ current.stage }}</h2><p>{{ current.error }}</p></div>
-    </article>
-    <ImportedReport v-if="imported" :report="report" :job-id="current.id" :saving="saving" :error="error"
-      @confirm="(index, value) => $emit('confirm', index, value)"/>
-    <template v-else-if="report">
-    <section v-if="current.report.artifacts" class="panel coverage">
-      <h2>Six-phase Audit</h2>
-      <p>运行状态 {{ current.report.run_status }} · 执行验证按审计范围跳过，候选结果待人工确认。</p>
-      <p v-for="(_, filename) in current.report.artifacts" :key="filename">
-        <a :href="'/api/audits/' + current.id + '/artifacts/' + filename">{{ filename }}</a>
-      </p>
-      <details v-for="item in current.report.six_phase_findings" :key="item.fingerprint">
-        <summary>{{ item.verdict }} · {{ item.title }}</summary>
-        <p>{{ item.description }}</p>
-        <p v-for="blocker in item.blockers" :key="blocker">{{ blocker }}</p>
-        <p v-for="ref in item.evidence" :key="ref.file + ref.line"><code>{{ ref.file }}:{{ ref.line }}</code> {{ ref.description }}</p>
-      </details>
-    </section>
-
-      <section v-if="!report.artifacts" class="panel findings">
-        <div class="panel-heading">
-          <div>
-            <h2>审计结果</h2>
-            <p v-if="current.id === 'example'">仅作展示，不计入看板统计。</p>
-            <p v-else-if="!canConfirm">阶段性结果 · {{ report.pending_units }} 个单元未返回</p>
-            <p v-else>待人工确认 {{ findings.length - confirmed }} 个 · 已确认 {{ confirmed }} 个</p>
-          </div>
+    <p v-if="failure" class="notice" role="alert">{{ failure }}</p>
+    <section v-if="threat" class="panel coverage">
+      <div class="section-bar">
+        <h2>THREAT-MODEL.md <small>v{{ report.revision }}</small></h2>
+        <div class="row">
+          <button v-if="report.original" class="small-link" @click="original = !original">{{ original ? '返回工作副本' : '查看原件' }}</button>
+          <button v-if="!original" class="small-link" @click="preview = !preview">{{ preview ? '编辑' : '预览' }}</button>
+          <a v-if="!dirty && !original" class="button secondary" :href="path + '/report'"><ArrowDownToLine :size="15"/>下载模型</a>
         </div>
-        <div class="level-filters" role="group" aria-label="按问题级别筛选">
-          <button v-for="level in filters" :key="level.key" :aria-pressed="filter === level.key"
-                  @click="toggleFilter(level.key)">
-            {{ level.label }}
-            <span>{{ level.key === 'all' ? findings.length : findings.filter(item => item.severity === level.key).length }}</span>
-          </button>
-        </div>
-        <p v-if="error" role="alert" class="notice">{{ error }}</p>
-        <div v-if="!visible.length" class="empty small">
-          <component :is="current.status === 'completed' ? Check : CircleAlert" :size="23"/>
-          <span>{{ filter === 'all' ? '已返回的结果中暂无问题，请一并查看审计覆盖范围。' : '该级别暂无问题，再次点击可清除筛选。' }}</span>
-        </div>
-        <div v-for="{item,index} in visible" :key="index" class="finding">
-          <button class="finding-title" :aria-expanded="expanded === index" @click="expanded = expanded === index ? null : index">
-            <span :class="['severity',item.severity]">{{ levels.find(level => level.key === item.severity)?.label }}</span>
-            <span><strong>{{ item.title }}</strong><code>{{ item.path }}:{{ item.line }}</code></span>
-            <span v-if="canConfirm" :class="['decision', {confirmed:isConfirmed(item)}]">
-              <BadgeCheck v-if="isConfirmed(item)" :size="16"/>{{ isConfirmed(item) ? '已确认' : '待确认' }}
-            </span>
-            <ChevronRight class="chevron" :size="17"/>
-          </button>
-          <Transition name="fold">
-            <div v-if="expanded === index" class="finding-detail">
-              <strong>{{ item.control_id || '静态观察' }}</strong><p>{{ item.observation }}</p>
-              <p v-for="ref in item.references" :key="ref.path + ref.line">
-                <code>{{ ref.path }}:{{ ref.line }} · 行 SHA-256 {{ ref.line_sha256 }}</code>
-              </p>
-              <button v-if="canConfirm" :class="['button',isConfirmed(item)?'secondary':'primary']"
-                :disabled="saving" @click="$emit('confirm', index, !isConfirmed(item))">
-                <component :is="isConfirmed(item)?RotateCcw:BadgeCheck" :size="17"/>
-                {{ saving ? '保存中…' : isConfirmed(item) ? '撤销确认' : '确认为问题' }}
-              </button>
-            </div>
-          </Transition>
-        </div>
-      </section>
-    <section v-if="report.reviewed" class="panel coverage">
-      <div class="panel-heading">
-        <div><h2>审计覆盖范围</h2><p>{{ current.report.reviewed.length }} / {{ current.report.planned_files }} 个规划文件已审查<span v-if="current.report.reviewed_lines != null"> · {{ current.report.reviewed_lines.toLocaleString() }} 行代码</span></p></div>
       </div>
-      <template v-if="current.report.units">
-        <p class="review-meta">
-          完成 {{ current.report.completed_units }} / {{ current.report.planned_units }} 单元 ·
-          证据不足 {{ current.report.status_counts.INSUFFICIENT_EVIDENCE || 0 }} 项 ·
-          用时 {{ (current.report.timings_ms.total / 1000).toFixed(1) }} 秒 ·
-          security-audit @ {{ current.report.revision.slice(0, 7) }}
-        </p>
-        <details v-for="unit in current.report.units" :key="unit.id">
-          <summary>{{ unit.id }} · {{ states[unit.state] }} · {{ current.report.runtime === 'codeagent' ? 'CodeAgent 文本审查' : unit.skill_loaded ? '已核验原版技能' : '无有效技能回执' }}</summary>
-          <p v-for="(call, i) in unit.calls" :key="i" class="review-meta">
-            {{ call.model }} · {{ call.duration_ms }} ms · 输入 {{ call.usage?.input_tokens ?? '未报告' }} / 输出 {{ call.usage?.output_tokens ?? '未报告' }} tokens
-          </p>
-          <p class="review-meta">{{ unit.paths.join('、') }}</p>
-          <p v-for="check in unit.checks" :key="check.control_id" class="review-meta">
-            <strong>{{ check.control_id }} · {{ verdicts[check.status] }}</strong>　{{ check.observation }}
-          </p>
-        </details>
-      </template>
-      <details><summary>已审文件</summary><ul><li v-for="path in current.report.reviewed" :key="path"><code>{{ path }}</code></li></ul></details>
-      <details v-for="(gap, index) in current.report.gaps" :key="index"><summary>{{ gap.reason }}（{{ gap.paths.length }} 个）</summary><ul><li v-for="path in gap.paths" :key="path"><code>{{ path }}</code></li></ul></details>
-      <details v-for="[reason, group] in skipped" :key="reason"><summary>Cloudflare 筛除 · {{ reason }}（{{ group.count }} 个）</summary><ul><li v-for="path in group.files" :key="path"><code>{{ path }}</code></li></ul></details>
+      <p v-if="report.original_path">原件来自 {{ report.original_path }}，保存仅更新工作副本。</p>
+      <article v-if="original || preview" class="model" v-html="rendered"></article>
+      <textarea v-else aria-label="威胁模型内容" v-model="documentText" :disabled="working" spellcheck="false"></textarea>
+      <div class="row actions" v-if="!original">
+        <span class="muted">{{ dirty ? '有未保存的更改' : '当前版本已保存' }}</span>
+        <button class="button secondary" :disabled="working || !dirty" @click="save(false)">保存草稿</button>
+        <button class="button primary" :disabled="working || (!dirty && current.status === 'completed')" @click="save(true)"><Check :size="16"/>确认模型</button>
+      </div>
     </section>
-    </template>
+    <section v-else-if="!report" class="panel coverage">
+      <h2>当前阶段 · {{ current.phase }} / 6</h2>
+      <p>点击阶段名称可更新记录。阶段进度由人工填写，不代表已完成检查。</p>
+      <div class="phases">
+        <button v-for="(label,i) in phases" :key="label" :aria-pressed="current.phase === i+1"
+          @click="update('/phase?phase=' + (i+1), { method: 'PUT' })" :disabled="working">
+          <small>0{{ i+1 }}</small>{{ label }}
+        </button>
+      </div>
+      <p>上传包 SHA-256　<code>{{ current.sha256 }}</code></p>
+      <button class="button primary" :disabled="working" @click="$emit('import')"><FileInput :size="16"/>提交审计结果</button>
+    </section>
+    <ImportedReport v-else :report="report" :job-id="current.id" :saving="saving || working" :error="error"
+      @confirm="(index, value) => $emit('confirm', index, value)"/>
   </div>
 </template>
+
+<style scoped>
+.danger:hover {color:var(--danger)}
+.section-bar,.row {flex-wrap:wrap}
+.coverage {overflow-wrap:anywhere}
+.phases {display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:22px 0}
+.phases button {border:1px solid var(--line);border-radius:10px;padding:14px 4px;color:var(--soft);font-size:14px}
+.phases button:hover {background:var(--hover)}
+.phases button[aria-pressed=true] {background:var(--accent);color:var(--ink);border-color:var(--accent)}
+.phases small {display:block;margin-bottom:6px;opacity:.75}
+.actions {margin-top:16px;justify-content:flex-end}
+.actions span {margin-right:auto;font-size:13px}
+textarea {display:block;resize:vertical;min-height:46vh;width:100%;padding:16px;border-radius:10px;
+  border:1px solid var(--line);background:var(--subtle);color:var(--text);font:14px/1.8 monospace}
+.model {line-height:1.8;font-size:15px}
+.model :deep(:is(h1,h2,h3,p)) {margin:1em 0 .6em}
+.model :deep(table),.model :deep(pre) {display:block;overflow:auto}
+.model :deep(:is(th,td)) {text-align:left;padding:6px 10px;border:1px solid var(--line)}
+@media(max-width:850px){.phases {grid-template-columns:repeat(3,1fr)}}
+@media(max-width:540px){.phases {grid-template-columns:repeat(2,1fr)}.actions span {width:100%}}
+</style>
