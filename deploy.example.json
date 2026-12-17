@@ -1,0 +1,10 @@
+{
+  "host": "",
+  "user": "root",
+  "ssh_port": 22,
+  "remote_dir": "/srv/sec-agent",
+  "image": "sn0w1e/agent-base:py312-ca1.2615.02.05-r1",
+  "instance": "secagent-ca",
+  "web_port": 8089,
+  "bind": "127.0.0.1"
+}

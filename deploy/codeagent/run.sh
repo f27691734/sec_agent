@@ -6,6 +6,9 @@ root="$(pwd -P)"
 image="${R0_IMAGE:-sn0w1e/agent-base:py312-ca1.2615.02.05-r1}"
 name="${SEC_AGENT_INSTANCE:-secagent-ca}"
 port="${SEC_AGENT_PORT:-8089}"
+bind="${SEC_AGENT_BIND:-127.0.0.1}"
+[[ $bind == 127.0.0.1 || $bind == 0.0.0.0 ]] || exit 2
+[[ $port =~ ^[1-9][0-9]{0,4}$ ]] && (( port <= 65535 )) || exit 2
 [[ $name =~ ^[a-z][a-z0-9-]{1,38}$ ]] || exit 2
 web="$name-web"
 volume="$name-data"
@@ -79,10 +82,10 @@ if not os.path.lexists("/data/db"):
     os.chown("/data/db", 10001, 10001)
 '
     docker run -d --name "$web" "${common[@]}" "${app[@]}" \
-      --network bridge -p "127.0.0.1:$port:8765" --mount "type=volume,src=$volume,dst=/data" \
+      --network bridge -p "$bind:$port:8765" --mount "type=volume,src=$volume,dst=/data" \
       --env AUDIT_DATA_DIR=/data/db "$image" launcher.py serve
     docker exec "$web" python launcher.py status
-    echo "http://127.0.0.1:$port"
+    echo "http://$bind:$port"
     ;;
   status)
     docker ps -a --filter "label=$label" --format '{{.Names}} {{.Status}}'

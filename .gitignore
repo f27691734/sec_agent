@@ -9,3 +9,4 @@ work/
 .audit-data/
 frontend/node_modules/
 frontend/dist/
+/deploy.local.json

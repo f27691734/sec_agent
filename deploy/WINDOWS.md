@@ -1,0 +1,74 @@
+# Windows 本机运行和 Linux 离线部署
+
+以下命令适用于 Windows 10/11 x64、标准版 Python 3.13 x64 和 Node.js x64 22.12 及以上版本。Node.js 安装时保留 npm。打包无需安装 Git、WSL、Docker Desktop 或 pip 包。推送需要系统的 OpenSSH 客户端，可在 Windows 的“可选功能”中安装。
+
+## 在本机启动
+
+用 CMD 进入项目根目录。此目录直接包含 `frontend`、`backend`、`deploy` 和三个 BAT 文件。如果使用 Git 克隆，先用 `git pull --ff-only` 更新。下载 ZIP 时，请解压完整目录，包括 `deploy/offline`。
+
+```bat
+cd /d D:\secagent
+python --version
+node -v
+npm.cmd -v
+local.bat
+```
+
+浏览器访问 http://127.0.0.1:8765 ，接口文档在 http://127.0.0.1:8765/docs 。服务前台运行，按 Ctrl+C 退出。端口被占用时使用 `local.bat --port 8766`。本机数据默认保存在项目下的 `.audit-data`，保留期沿用应用配置。仅在本机启动，无需远端服务器、CodeAgent 登录或内网镜像。
+
+## 打包
+
+```bat
+cd /d D:\secagent
+pack.bat
+```
+
+脚本使用临时目录构建网页，把 Linux x86_64 的 CPython 3.12 依赖、网页和后端装入 `work\releases\sec-agent-codeagent-版本.tar.gz`。同目录有 `.sha256` 校验文件。没有 Git 版本信息时文件名以 `-local.tar.gz` 结尾。手工部署请参考 [Linux 离线部署说明](codeagent/README.md)。
+
+## 一键推送与升级
+
+目标主机需要 Linux amd64、Bash、GNU tar、sha256sum、flock、SSH 服务、Docker 和一个本机已有的 Python 3.12 镜像。SSH 账号需有部署目录写权限和 Docker 使用权限。默认镜像为 `sn0w1e/agent-base:py312-ca1.2615.02.05-r1`，也可以在配置中指定已导入的 `python:3.12-trixie`。镜像须支持以 UID 10001 运行且兼容 glibc。服务器不拉镜像，不联网装包。
+
+```bat
+cd /d D:\secagent
+ssh -V
+push.bat
+```
+
+首次运行输入服务器 IP、SSH 用户和部署父目录，默认用户为 root、默认目录为 `/srv/sec-agent`。例如现有启动文件是 `/data/services/sec-agent-codeagent/run.sh`，父目录就填 `/data/services`。路径必须是绝对路径，结尾不带斜杠。后续运行自动读取项目根目录的 `deploy.local.json`。
+
+非默认端口或首次就要修改参数时，可在第一次推送前运行 `copy deploy.example.json deploy.local.json`，用记事本编辑这个本地文件，然后运行 `push.bat`。请勿覆盖已有配置。
+
+| 字段 | 用途 |
+| --- | --- |
+| `host`、`user`、`ssh_port` | IPv4 或主机名、SSH 用户和端口（默认 22） |
+| `remote_dir` | 存放安装目录、备份和上传包的父目录 |
+| `image` | 服务器本地镜像名及标签 |
+| `instance` | 实例名。升级须与旧实例一致，默认 `secagent-ca` |
+| `web_port`、`bind` | 宿主机端口和监听地址，默认 `8089` 和 `127.0.0.1` |
+
+首次 SSH 连接请与管理员核对主机指纹。密码由 OpenSSH 在终端提示输入，输入时不显示字符，也可直接使用已配置的 SSH 密钥。配置文件不接受密码字段，已加入 Git 忽略列表。上传流只包含应用包。本地数据库、SSH 配置、登录目录、自定义 Skill 和源代码项目包均不随应用分发。
+
+- `push.bat` 自动重新打包，校验上传结果，锁定部署目录，执行离线检查后再升级。无需先运行 `pack.bat`。
+- `push.bat --upload-only` 只把完整性校验通过的包放到远端 `releases/`，不操作 Docker。
+- 服务默认只绑定服务器回环地址。在 Windows 另开一个 CMD，执行推送成功时打印的 SSH 隧道命令，例如 `ssh -p 22 -N -L 8089:127.0.0.1:8089 root@服务器IP`。保持窗口打开，访问 http://127.0.0.1:8089 。如本地 8089 被占用，可将命令中的第一个 8089 改为 18089 并访问本地 18089。
+- 如需内网直连，可把 `bind` 改为 `0.0.0.0` 后重新推送。服务无内置登录，请通过防火墙或认证代理限制访问，不要暴露到公网。
+
+## 升级和恢复
+
+升级会短暂停服，请避开上传和编辑时段。脚本检查现有容器标签和挂载目录，拒绝替换其他实例。旧版同实例的 Web 和 CLI 容器会在升级中停止，成功后移除，只启动新版 Web 容器。现有数据库卷、登录目录和自定义 Skill 目录保留。旧版独立规范审查任务不会出现在新版看板中。
+
+升级前的应用目录保留在 `backups/时间戳.随机串/previous`，已有卷中的 SQLite 数据库及相关日志备份在同级的 `database.tar.gz`。备份可能包含内部报告，请限制目录访问并按内网要求清理过期备份。脚本不会自动清理备份。
+
+新容器启动失败时，脚本尝试切回原目录并重启先前运行的容器。它不会自动覆盖数据库。若恢复检查失败，请查看部署日志和 `docker logs --tail 60 secagent-ca-web`，确认备份后再处理。出现 SSH 断连或服务器断电时，先检查容器与目录状态再重试。
+
+## 不使用 BAT 的等效命令
+
+```bat
+python -X utf8 scripts\offline.py local
+python -X utf8 scripts\offline.py pack
+python -X utf8 scripts\offline.py push
+python -X utf8 scripts\offline.py push --upload-only
+```
+
+PowerShell 中可用 `.\local.bat`、`.\pack.bat` 和 `.\push.bat`。批处理文件默认在结束时暂停以便双击查看输出，自动化环境可设置 `SEC_AGENT_NO_PAUSE=1`。
