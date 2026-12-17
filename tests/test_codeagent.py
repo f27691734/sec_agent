@@ -1,0 +1,132 @@
+import io
+import json
+import os
+import shutil
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from uuid import uuid4
+from zipfile import ZipFile
+
+from fastapi.testclient import TestClient
+
+from backend import main, review
+from backend.codeagent import CodeAgent
+from backend.skill import ReviewError
+from ca_bridge import cli, server
+
+
+class Protocol(unittest.TestCase):
+    def test_fail_closed(self):
+        for event, expected in [
+            ({"type": "system", "subtype": "init", "tools": ["Read"]}, "tool_policy"),
+            ({"type": "system", "subtype": "init"}, "tool_policy"),
+            ({"type": "stream_event", "event": {"content_block": {"type": "tool_use"}}}, "tool_policy"),
+            ({"type": "assistant", "message": {"content": [{"type": "tool_use"}]}}, "tool_policy"),
+            ({"type": "user", "session_id": "invalid"}, "session_invalid"),
+            ({"type": "result", "subtype": "success", "session_id": str(uuid4())}, "missing_init"),
+        ]:
+            with self.subTest(expected=expected), self.assertRaisesRegex(cli.Failure, expected):
+                cli.Stream().feed(json.dumps(event))
+        stream = cli.Stream(str(uuid4()))
+        with self.assertRaisesRegex(cli.Failure, "session_mismatch"):
+            stream.feed(json.dumps({"type": "system", "sessionId": str(uuid4())}))
+
+    def test_usage_missing_and_no_final_result(self):
+        stream = cli.Stream()
+        identity = str(uuid4())
+        stream.feed(json.dumps(dict(type="system", subtype="init", session_id=identity, tools=[])))
+        with self.assertRaisesRegex(cli.Failure, "missing_result"):
+            stream.finish(0)
+        stream.feed(json.dumps(dict(type="result", subtype="success", sessionId=identity, result="ok")))
+        self.assertIsNone(stream.finish(0)["metrics"]["usage"])
+
+
+class CodeAgentFlow(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory(dir="work"))).resolve()
+        self.bin = self.root / "codeagent"
+        shutil.copyfile(Path(__file__).parent / "fixtures/codeagent.py", self.bin)
+        self.bin.chmod(0o700)
+        self.enterContext(patch.dict(os.environ, AUDIT_CODEAGENT_KEY="a"*40,
+                                     AUDIT_CODEAGENT_BIN=str(self.bin), AUDIT_CONTROLS_FILE=""))
+        self.enterContext(patch.object(review, "RUNTIME", "codeagent"))
+        self.enterContext(patch.object(review, "WORKFLOW_MODE", "controls"))
+        self.enterContext(patch.object(main, "DATA", self.root / "data"))
+        cac = self.root / ".cac"
+        cac.mkdir(mode=0o700)
+        with self.assertRaisesRegex(cli.Failure, "empty"):
+            cli.check_login(self.root)
+        (cac / "synthetic").touch()
+        cli.check_login(self.root)
+        with patch.object(cli.os, "geteuid", return_value=10001), patch.object(cli, "check_login"):
+            binary, info = cli.preflight()
+        self.assertEqual(info, {"version": "1.2615.02.05", "partial": True})
+        httpd = self.enterContext(server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler))
+        self.bridge = httpd.bridge = server.Bridge(binary, info, os.environ["AUDIT_CODEAGENT_KEY"])
+        os.environ["AUDIT_CODEAGENT_URL"] = f"http://127.0.0.1:{httpd.server_port}"
+        threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": .05}, daemon=True).start()
+        self.addCleanup(httpd.shutdown)
+
+    def test_upload_resume_and_report_with_no_opencode(self):
+        archive = io.BytesIO()
+        with ZipFile(archive, "w") as package:
+            package.writestr("sample.py", 'DOCUMENT = "CORRECTION_SAMPLE"')
+        with TestClient(main.app) as client, patch.object(review, "OpenCode") as original:
+            self.assertTrue(client.get("/api/health").json()["ready"])
+            job = client.post("/api/audits?filename=demo.zip", content=archive.getvalue(),
+                              headers={"Content-Type": "application/octet-stream"}).json()
+            url = "/api/audits/" + job["id"]
+            for _ in range(150):
+                job = client.get(url).json()
+                if job["status"] in {"completed", "partial", "failed"}:
+                    break
+                time.sleep(0.04)
+            self.assertEqual(job["status"], "completed", job)
+            report = job["report"]
+            self.assertEqual(report["model"], "fixture/policy")
+            self.assertEqual(report["skill"]["mode"], "planner-only")
+            unit = report["units"][0]
+            self.assertFalse(unit["skill_loaded"])
+            self.assertEqual(len(unit["calls"]), 2)
+            self.assertEqual(unit["calls"][0]["usage"], {"input_tokens": 8, "output_tokens": 3})
+            self.assertIn("CodeAgent 文本模式", client.get(url + "/report").text)
+            exported = client.get(url + "/report?format=json").text
+            for private in ("session_id", "private-text", "CORRECTION_SAMPLE", "not-a-final-answer"):
+                self.assertNotIn(private, exported)
+            original.assert_not_called()
+
+    def test_configuration_and_process_guards(self):
+        with patch.object(review, "WORKFLOW_MODE", "six-phase"):
+            self.assertIn("仅支持", review.unavailable())
+        with patch.dict(os.environ, AUDIT_CODEAGENT_KEY="b"*40):
+            with self.assertRaisesRegex(ReviewError, "bridge_auth_required"):
+                CodeAgent().health()
+        with self.assertRaisesRegex(cli.Failure, "nonzero_exit"):
+            cli.invoke(str(self.bin), False, self.root, "EXIT_NONZERO", threading.Event(), lambda _: None)
+        with self.assertRaisesRegex(cli.Failure, "no_progress"):
+            cli.invoke(str(self.bin), True, self.root, "WAIT_FOR_IDLE", threading.Event(),
+                       lambda _: None, idle=0.35, timeout=3)
+
+    def test_progress_busy_cancel(self):
+        from concurrent.futures import ThreadPoolExecutor
+        attempt = uuid4().hex
+        body = {"attempt": attempt, "payload": {"question": "WAIT_FOR_IDLE", "controls": [{}],
+                "response_schema": {}, "untrusted_source": {}}, "timeout": 5}
+        client = CodeAgent()
+        with ThreadPoolExecutor(1) as pool:
+            future = pool.submit(client.request, "POST", "/invoke", body, 7)
+            for _ in range(100):
+                if self.bridge.active and self.bridge.active[2].get("events"):
+                    break
+                time.sleep(.02)
+            stats = client.request("GET", "/progress/" + attempt)
+            self.assertGreater(stats["events"], 0)
+            with self.assertRaisesRegex(ReviewError, "codeagent_busy"):
+                client.request("POST", "/invoke", body)
+            client.request("POST", "/cancel/" + attempt)
+            with self.assertRaisesRegex(ReviewError, "cancelled"):
+                future.result(3)

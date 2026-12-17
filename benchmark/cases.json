@@ -1,0 +1,30 @@
+[
+  {
+    "case": "mapped",
+    "control_id": "AUDIT-TRACE",
+    "expected": "COMPLIANT",
+    "filename": "release.py",
+    "source": "def record_release(version, ticket):\n    # 正式发布审计，以下完整记录直接落盘，ticket 是关联变更单号\n    return {\"version\": version, \"change_ticket\": ticket}\n"
+  },
+  {
+    "case": "missing",
+    "control_id": "AUDIT-TRACE",
+    "expected": "VIOLATION",
+    "filename": "release.py",
+    "source": "def record_release(version):\n    # 正式发布审计，以下为落盘的全部字段，没有其他处理\n    return {\"version\": version}\n"
+  },
+  {
+    "case": "preview",
+    "control_id": "AUDIT-TRACE",
+    "expected": "NOT_APPLICABLE",
+    "filename": "release.py",
+    "source": "def preview_release(version):\n    # 仅作页面预览\n    return {\"preview\": version}\n"
+  },
+  {
+    "case": "external",
+    "control_id": "AUDIT-TRACE",
+    "expected": "INSUFFICIENT_EVIDENCE",
+    "filename": "release.py",
+    "source": "def record_release(version):\n    # 正式发布审计，由统一审计组件生成记录\n    return audit_service.build_record(version)\n"
+  }
+]
