@@ -1,9 +1,13 @@
 import gzip
+import io
+import json
+import math
 import os
 import re
 import stat
 import tarfile
 import zipfile
+import zlib
 from pathlib import Path
 
 MIB = 1024 * 1024
@@ -13,9 +17,98 @@ FILE_LIMIT = int(os.getenv("AUDIT_FILE_MIB", "32")) * MIB
 ENTRY_LIMIT = int(os.getenv("AUDIT_ENTRY_LIMIT", "100000"))
 ARCHIVE_SUFFIXES = (".tar.gz", ".zip", ".tgz", ".tar")
 
+# Imported results are data only. Never extract an archive into a working tree.
+REPORT_FILES = (
+    "findings.json", "run-metadata.json", "coverage-ledger.json", "standards-results.jsonl",
+    "REPORT.md", "FINDINGS-DETAIL.md", "NEEDS-VALIDATION.md", "architecture.md",
+)
+REPORT_LIMIT = min(UPLOAD_LIMIT, 128 * MIB)
+
 
 class ArchiveError(ValueError):
     pass
+
+
+def report_json(data: bytes, filename: str):
+    def unique_fields(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError
+        return result
+
+    def invalid_constant(_):
+        raise ValueError
+
+    def finite_float(value):
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError
+        return number
+
+    try:
+        return json.loads(data.decode("utf-8-sig"), object_pairs_hook=unique_fields,
+                          parse_constant=invalid_constant, parse_float=finite_float)
+    except (ValueError, RecursionError) as exc:
+        raise ArchiveError(f"{filename} 含无效 JSON、重复字段或非 UTF-8 文本。") from exc
+
+
+def report_files(data: bytes, zipped: bool) -> dict[str, bytes]:
+    """Accept one run ZIP, the raw findings array or a mapping of output filenames to contents."""
+    files = {}
+    try:
+        if zipped:
+            with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+                parent = None
+                total = 0
+                if len(bundle.infolist()) > ENTRY_LIMIT:
+                    raise ArchiveError("报告包内文件过多。")
+                for item in bundle.infolist():
+                    if item.is_dir():
+                        continue
+                    parts = safe_path(item.filename)
+                    name = parts[-1]
+                    if name not in REPORT_FILES or "__MACOSX" in parts:
+                        continue
+                    if name in files or (parent is not None and parts[:-1] != parent):
+                        raise ArchiveError("请一次只导入一个审计目录，且每种文件只保留一份。")
+                    parent = parts[:-1]
+                    if item.flag_bits & 1 or stat.S_IFMT(item.external_attr >> 16) not in {0, stat.S_IFREG}:
+                        raise ArchiveError("报告文件必须为未加密的普通文件。")
+                    total += item.file_size
+                    if total > REPORT_LIMIT:
+                        raise ArchiveError("报告解压后超过大小上限。")
+                    files[name] = bundle.read(item)
+        else:
+            # Preserve the original bytes for a standalone findings.json.
+            if data.decode("utf-8-sig").lstrip().startswith("["):
+                files["findings.json"] = data
+            else:
+                values = report_json(data, "报告")
+                if not isinstance(values, dict) or not values.keys() <= set(REPORT_FILES):
+                    raise ArchiveError("请按审计输出文件名提交报告，或直接提交 findings.json 数组。")
+                for name, content in values.items():
+                    if not isinstance(content, str):
+                        if name.endswith(".json"):
+                            content = json.dumps(content, ensure_ascii=False, allow_nan=False)
+                        elif name.endswith(".jsonl") and isinstance(content, list):
+                            content = "\n".join(json.dumps(row, ensure_ascii=False, allow_nan=False) for row in content)
+                        else:
+                            raise ArchiveError(f"{name} 内容格式错误。")
+                    files[name] = content.encode()
+        if "findings.json" not in files:
+            raise ArchiveError("缺少 findings.json，请选择同一次审计的输出文件。")
+        if sum(map(len, files.values())) > REPORT_LIMIT:
+            raise ArchiveError("报告内容超过大小上限。")
+        for name, raw in files.items():
+            if name.endswith(".json") and len(raw) > 5 * MIB:
+                raise ArchiveError(f"{name} 超过 5 MiB。")
+            if name.endswith(".md"):
+                raw.decode("utf-8")
+    except ArchiveError:
+        raise
+    except (ValueError, OSError, RuntimeError, EOFError, RecursionError, zipfile.BadZipFile, zlib.error) as exc:
+        raise ArchiveError("无法读取报告，请检查 ZIP 完整性及文件编码。") from exc
+    return files
 
 
 def safe_path(name: str) -> tuple[str, ...]:

@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
+import ImportedReport from './ImportedReport.vue'
 import {
   Activity, ArrowDownToLine, ArrowLeft, BadgeCheck, Check, ChevronRight, CircleAlert, FileArchive,
   RotateCcw,
@@ -22,6 +23,7 @@ const filters = [{ key: 'all', label: '全部' }, ...levels]
 
 const active = computed(() => ['queued','running','uploading'].includes(props.current.status))
 const report = computed(() => props.current.report)
+const imported = computed(() => report.value?.source === 'sn0w1e_skill')
 const findings = computed(() => report.value?.findings || [])
 const visible = computed(() => findings.value.map((item,index) => ({item,index}))
   .filter(({item}) => filter.value === 'all' || item.severity === filter.value))
@@ -49,9 +51,11 @@ function toggleFilter(key) {
         <p class="row report-name"><FileArchive :size="16"/> {{ current.name }}
           <span class="badge" :class="current.status">{{ current.id === 'example' ? '示例数据' : labels[current.status] }}</span>
         </p>
-        <p v-if="scanModeLabel">所选模式 · {{ scanModeLabel }}<template v-if="report?.method">　实际执行 · {{ report.method }}</template></p>
+        <p v-if="imported">导入自 sn0w1e_skill<template v-if="scanModeLabel"> · {{ scanModeLabel }}</template></p>
+        <p v-else-if="scanModeLabel">所选模式 · {{ scanModeLabel }}<template v-if="report?.method">　实际执行 · {{ report.method }}</template></p>
       </div>
       <div v-if="report && current.id !== 'example'" class="row downloads">
+        <a v-if="imported" class="button secondary" :href="'/api/audits/' + current.id + '/report?format=zip'"><FileArchive :size="16"/> 原件 ZIP</a>
         <a class="button secondary" :href="'/api/audits/' + current.id + '/report?format=json'"><ArrowDownToLine :size="16"/> JSON</a>
         <a class="button primary" :href="'/api/audits/' + current.id + '/report'"><ArrowDownToLine :size="16"/> Markdown</a>
       </div>
@@ -63,7 +67,9 @@ function toggleFilter(key) {
     <article v-else-if="current.error" class="panel status-panel failure" role="alert">
       <CircleAlert :size="22"/><div><h2>{{ current.stage }}</h2><p>{{ current.error }}</p></div>
     </article>
-    <template v-if="report">
+    <ImportedReport v-if="imported" :report="report" :job-id="current.id" :saving="saving" :error="error"
+      @confirm="(index, value) => $emit('confirm', index, value)"/>
+    <template v-else-if="report">
     <section v-if="current.report.artifacts" class="panel coverage">
       <h2>Six-phase Audit</h2>
       <p>运行状态 {{ current.report.run_status }} · 执行验证按审计范围跳过，候选结果待人工确认。</p>

@@ -203,6 +203,8 @@ main {padding:39px 0 64px}
 .search input {outline:none;width:100%;min-width:0}
 input::placeholder {color:var(--muted)}
 .report-name {flex-wrap:wrap;overflow-wrap:anywhere}
+.downloads {flex-wrap:wrap}
+.history-panel .divider {margin:0 9px}
 .backlink {margin-bottom:16px}
 .status-panel,.coverage,.findings {margin-bottom:20px;padding:28px}
 .status-panel {display:flex;gap:16px;align-items:center;position:relative;overflow:hidden}

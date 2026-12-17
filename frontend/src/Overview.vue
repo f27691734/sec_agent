@@ -15,7 +15,7 @@ const missingLines = computed(() => props.totals?.files_without_lines || 0)
 const format = new Intl.NumberFormat('zh-CN')
 const cards = computed(() => metrics.map(metric => {
   const count = props.totals?.[metric.key]
-  const unknown = metric.key === 'lines' && missingLines.value && missingLines.value === props.totals.files
+  const unknown = metric.key === 'lines' && !count && missingLines.value && missingLines.value === props.totals.files
   return { ...metric, value: count == null || unknown ? '—' : format.format(count) }
 }))
 </script>
@@ -47,6 +47,20 @@ const cards = computed(() => metrics.map(metric => {
         </div>
       </article>
     </div>
-    <p v-if="missingLines" class="muted missing-lines">有 {{ format.format(missingLines) }} 个历史文件未记录行数，累计行数仅含已记录部分。</p>
+    <div v-if="totals?.imports" class="import-counts">
+      <span>已导入 <strong>{{ format.format(totals.imports.reports) }}</strong> 份报告</span>
+      <span>静态确认 <strong>{{ format.format(totals.imports.static_confirmed) }}</strong></span>
+      <span>待验证 <strong>{{ format.format(totals.imports.needs_validation) }}</strong></span>
+      <span>已排除 <strong>{{ format.format(totals.imports.rejected) }}</strong></span>
+      <span :title="totals.imports.with_standards + ' 份报告提供了规范检查记录'">规范偏差
+        <strong>{{ totals.imports.deviations == null ? '—' : format.format(totals.imports.deviations) }}</strong>
+      </span>
+    </div>
+    <p v-if="missingLines" class="muted missing-lines">有 {{ format.format(missingLines) }} 个文件未记录行数，累计行数仅含已记录部分。</p>
   </section>
 </template>
+
+<style scoped>
+.import-counts {display:flex;flex-wrap:wrap;gap:6px 22px;color:var(--muted);font-size:13px;margin:14px 2px 0}
+.import-counts strong {color:var(--text);font-variant-numeric:tabular-nums}
+</style>

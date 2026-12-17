@@ -2,10 +2,11 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   ArrowDownToLine, ArrowRight, ArrowUpRight, Check, ChevronRight, CircleAlert, CircleHelp,
-  FileArchive, Github, Inbox, Layers, ListChecks, LoaderCircle, Moon, Plus, Radar, Search, Sun, Upload, X, Zap,
+  FileArchive, FileInput, Github, Inbox, Layers, ListChecks, LoaderCircle, Moon, Plus, Radar, Search, Sun, Upload, X, Zap,
 } from 'lucide-vue-next'
 import AuditReport from './AuditReport.vue'
 import Overview from './Overview.vue'
+import ImportDialog from './ImportDialog.vue'
 
 const MAX_SIZE = 1024 * 1024 * 1024
 const offlinePackage = import.meta.env.VITE_CODEAGENT_BUNDLE
@@ -32,6 +33,7 @@ const refreshing = ref(false)
 const saving = ref(false)
 const serviceError = ref('')
 const dialog = ref()
+const importDialog = ref()
 const dialogType = ref('')
 const dark = ref(document.documentElement.dataset.theme === 'dark')
 const search = ref('')
@@ -101,7 +103,7 @@ async function request(path, options) {
   return data
 }
 
-async function refresh(manual = false) {
+async function refresh(manual = false, silent = false) {
   if ((loading && !manual) || saving.value) return
   const serial = ++refreshId
   loading = true
@@ -119,7 +121,7 @@ async function refresh(manual = false) {
     updated.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
     if (detail && current.value?.id === detail.id) current.value = detail
     serviceError.value = ''
-    if (manual) notify('看板已更新')
+    if (manual && !silent) notify('看板已更新')
   } catch {
     if (serial === refreshId) serviceError.value = '暂时无法连接审计服务，请稍后重试。'
   } finally {
@@ -189,6 +191,12 @@ function show(job) {
   navigate('report')
 }
 
+async function imported(job) {
+  show(job)
+  await refresh(true, true)
+  notify(job.duplicate ? '已打开相同报告，未重复计数' : '报告已导入')
+}
+
 async function openJob(job) {
   try {
     const origin = page.value
@@ -216,7 +224,9 @@ async function confirm(index, confirmed) {
     job.report.findings[index].review_status = data.review_status
     totals.value = data.totals
     const row = jobs.value.find(item => item.id === job.id)
-    if (row) row.confirmed = job.report.findings.filter(item => item.review_status === 'confirmed').length
+    const count = job.report.findings.filter(item => item.review_status === 'confirmed').length
+    if (row) row.confirmed = count
+    if (job.report.source === 'sn0w1e_skill') job.report.summary.confirmed = count
     notify(confirmed ? '已确认为问题，看板已更新' : '已撤销确认，看板已更新')
   } catch (cause) {
     if (job === current.value) error.value = cause.message
@@ -342,13 +352,20 @@ onUnmounted(() => {
         </template>
         <div v-else class="page-title">
           <div><h1>审计记录</h1><p>最近 30 条任务 · 报告保留 7 天</p></div>
-          <button class="button primary" @click="navigate('upload')"><Plus :size="17"/> 新建审计</button>
+          <div class="row">
+            <button class="button secondary" @click="importDialog.open()"><FileInput :size="16"/>导入报告</button>
+            <button class="button primary" @click="navigate('upload')"><Plus :size="17"/>新建审计</button>
+          </div>
         </div>
 
         <section class="history-panel">
           <div class="section-bar" v-if="dashboard">
             <h2>最近审计</h2>
-            <button class="small-link" @click="navigate('history')">查看全部 <ArrowRight :size="15"/></button>
+            <div class="row">
+              <button class="small-link" @click="importDialog.open()"><FileInput :size="15"/>导入报告</button>
+              <span class="divider"></span>
+              <button class="small-link" @click="navigate('history')">查看全部 <ArrowRight :size="15"/></button>
+            </div>
           </div>
           <div v-else class="row history-tools">
             <label class="search"><Search :size="17"/><input v-model="search" type="search" aria-label="搜索软件包" placeholder="搜索软件包名称"/></label>
@@ -374,7 +391,7 @@ onUnmounted(() => {
             <button v-for="job in recent" :key="job.id" class="job-row job-grid" @click="openJob(job)">
               <span class="row job-name"><FileArchive :size="19"/><span>
                 <strong :title="job.name">{{ job.name }}</strong>
-                <small>{{ size(job.bytes) }}<template v-if="scanModes[job.scan_mode]"> · {{ scanModes[job.scan_mode].label }}</template></small>
+                <small><template v-if="job.source">导入 · </template>{{ size(job.bytes) }}<template v-if="scanModes[job.scan_mode]"> · {{ scanModes[job.scan_mode].label }}</template></small>
               </span></span>
               <span><span :class="['badge', job.status]">{{ labels[job.status] }}</span></span>
               <span data-title="文件">{{ job.files?.toLocaleString() ?? '—' }}</span>
@@ -390,6 +407,7 @@ onUnmounted(() => {
     </Transition>
   </main>
 
+  <ImportDialog ref="importDialog" :limit="health?.report_limit_bytes" :request="request" @imported="imported"/>
   <dialog ref="dialog" aria-labelledby="dialog-title" @click.self="dialog.close()">
     <div class="dialog-body">
       <div class="section-bar">
@@ -400,6 +418,7 @@ onUnmounted(() => {
         <p>看板按已结束的完整或部分覆盖任务累计。同一文件在不同任务中复扫会分别计数，示例和运行中任务不计入。</p>
         <p>只统计已完成单元的文件和物理行数，包含空行及注释。缺失行数的历史文件不计入行数。</p>
         <p>发现问题取自报告的问题列表。打开问题详情点击“确认为问题”后才计入已确认数，可撤销。</p>
+        <p>导入报告中的静态确认和待验证项计入发现问题，已排除项和规范偏差单独统计。文件数和行数取自规范记录中已完成的部分。缺少规范记录时只统计台账中的已审路径。</p>
         <p>报告保留 7 天，过期后累计数保留。升级前已清理的报告无法补算。</p>
       </template>
       <template v-else>
@@ -407,6 +426,7 @@ onUnmounted(() => {
         <p v-if="serviceError || health?.reason">{{ serviceError || health.reason }}</p>
         <p>选择或拖入源码包，选择扫描模式后点击“开始审计”。所选模式会显示在审计记录和报告页。当前所有任务都执行规范审查，源码片段会发给已配置的模型。</p>
         <p>审计在后台运行。可从审计记录打开报告，确认问题或下载 JSON、Markdown。</p>
+        <p>已有 sn0w1e_skill 结果可直接点击“导入报告”。导入无需模型服务，可在详情页下载原始文件。</p>
         <div class="dialog-links">
           <a class="small-link" href="https://github.com/cloudflare/security-audit-skill" target="_blank" rel="noopener noreferrer"><Github :size="16"/> Cloudflare 审计技能</a>
           <a v-if="offlinePackage" class="small-link" :href="offlinePackage" download><ArrowDownToLine :size="16"/> 下载 CodeAgent 离线包</a>
