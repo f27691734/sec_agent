@@ -22,9 +22,10 @@ const filters = [{ key: 'all', label: '全部' }, ...levels]
 
 const active = computed(() => ['queued','running','uploading'].includes(props.current.status))
 const report = computed(() => props.current.report)
+const standards = computed(() => report.value?.skill?.mode === 'standards')
 const findings = computed(() => report.value?.findings || [])
 const visible = computed(() => findings.value.map((item,index) => ({item,index}))
-  .filter(({item}) => filter.value === 'all' || item.severity === filter.value))
+  .filter(({item}) => standards.value || filter.value === 'all' || item.severity === filter.value))
 const confirmed = computed(() => findings.value.filter(isConfirmed).length)
 const skipped = computed(() => Object.entries(report.value?.skipped || {}))
 const canConfirm = computed(() => props.current.id !== 'example' && report.value?.is_final !== false &&
@@ -80,13 +81,14 @@ function toggleFilter(key) {
       <section v-if="!report.artifacts" class="panel findings">
         <div class="panel-heading">
           <div>
-            <h2>审计结果</h2>
+            <h2>{{ standards ? '企业规范自查' : '审计结果' }}</h2>
             <p v-if="current.id === 'example'">仅作展示，不计入看板统计。</p>
             <p v-else-if="!canConfirm">阶段性结果 · {{ report.pending_units }} 个单元未返回</p>
             <p v-else>待人工确认 {{ findings.length - confirmed }} 个 · 已确认 {{ confirmed }} 个</p>
           </div>
         </div>
-        <div class="level-filters" role="group" aria-label="按问题级别筛选">
+        <p v-if="standards" class="review-meta">按行段核对 10 条规范。偏差不做漏洞评级，复核使用同一模型的新会话。</p>
+        <div v-else class="level-filters" role="group" aria-label="按问题级别筛选">
           <button v-for="level in filters" :key="level.key" :aria-pressed="filter === level.key"
                   @click="toggleFilter(level.key)">
             {{ level.label }}
@@ -100,7 +102,8 @@ function toggleFilter(key) {
         </div>
         <div v-for="{item,index} in visible" :key="index" class="finding">
           <button class="finding-title" :aria-expanded="expanded === index" @click="expanded = expanded === index ? null : index">
-            <span :class="['severity',item.severity]">{{ levels.find(level => level.key === item.severity)?.label }}</span>
+            <span v-if="standards" class="severity">{{ item.control_id }}</span>
+            <span v-else :class="['severity',item.severity]">{{ levels.find(level => level.key === item.severity)?.label }}</span>
             <span><strong>{{ item.title }}</strong><code>{{ item.path }}:{{ item.line }}</code></span>
             <span v-if="canConfirm" :class="['decision', {confirmed:isConfirmed(item)}]">
               <BadgeCheck v-if="isConfirmed(item)" :size="16"/>{{ isConfirmed(item) ? '已确认' : '待确认' }}
@@ -111,7 +114,7 @@ function toggleFilter(key) {
             <div v-if="expanded === index" class="finding-detail">
               <strong>{{ item.control_id || '静态观察' }}</strong><p>{{ item.observation }}</p>
               <p v-for="ref in item.references" :key="ref.path + ref.line">
-                <code>{{ ref.path }}:{{ ref.line }} · 行 SHA-256 {{ ref.line_sha256 }}</code>
+                <code>{{ ref.path }}:{{ ref.line }} · {{ standards ? '脱敏行' : '行' }} SHA-256 {{ ref.line_sha256 }}</code>
               </p>
               <button v-if="canConfirm" :class="['button',isConfirmed(item)?'secondary':'primary']"
                 :disabled="saving" @click="$emit('confirm', index, !isConfirmed(item))">
@@ -133,14 +136,24 @@ function toggleFilter(key) {
           用时 {{ (current.report.timings_ms.total / 1000).toFixed(1) }} 秒 ·
           security-audit @ {{ current.report.revision.slice(0, 7) }}
         </p>
+        <p v-if="report.standards" class="review-meta">
+          有效判定 {{ report.standards.completed_checks }} / {{ report.standards.checks }} ·
+          待检查 {{ report.standards.pending }} 项 · 已检查 {{ report.standards.completed_lines }} / {{ report.standards.lines }} 行 ·
+          行段与复核覆盖{{ report.standards.complete ? '完整' : '有缺口' }}
+        </p>
         <details v-for="unit in current.report.units" :key="unit.id">
-          <summary>{{ unit.id }} · {{ states[unit.state] }} · {{ current.report.runtime === 'codeagent' ? 'CodeAgent 文本审查' : unit.skill_loaded ? '已核验原版技能' : '无有效技能回执' }}</summary>
+          <summary v-if="standards">
+            {{ unit.id }} · 第 {{ unit.start }}–{{ unit.end }} 行 · {{ states[unit.state] }}
+            <template v-if="unit.second_review"> · {{ unit.second_review === 'matched' ? '复核一致' : '复核未通过' }}</template>
+          </summary>
+          <summary v-else>{{ unit.id }} · {{ states[unit.state] }} · {{ current.report.runtime === 'codeagent' ? 'CodeAgent 文本审查' : unit.skill_loaded ? '已核验原版技能' : '无有效技能回执' }}</summary>
           <p v-for="(call, i) in unit.calls" :key="i" class="review-meta">
             {{ call.model }} · {{ call.duration_ms }} ms · 输入 {{ call.usage?.input_tokens ?? '未报告' }} / 输出 {{ call.usage?.output_tokens ?? '未报告' }} tokens
           </p>
           <p class="review-meta">{{ unit.paths.join('、') }}</p>
           <p v-for="check in unit.checks" :key="check.control_id" class="review-meta">
-            <strong>{{ check.control_id }} · {{ verdicts[check.status] }}</strong>　{{ check.observation }}
+            <strong>{{ check.control_id }} <template v-if="standards">{{ check.title }}</template> · {{ verdicts[check.status] }}</strong>
+            <template v-if="!standards || check.status !== 'NOT_APPLICABLE'">　{{ check.observation }}</template>
           </p>
         </details>
       </template>

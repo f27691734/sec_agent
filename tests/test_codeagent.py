@@ -99,6 +99,17 @@ class CodeAgentFlow(unittest.TestCase):
                 self.assertNotIn(private, exported)
             original.assert_not_called()
 
+    def test_standards_with_real_text_bridge(self):
+        with ZipFile(self.root / "upload", "w") as package:
+            package.writestr("test/notes.txt", "# synthetic documentation")
+        with patch.object(review, "WORKFLOW_MODE", "standards"), patch.object(review, "OpenCode") as native:
+            report = review.review(self.root, "sample.zip", lambda _: None)
+        native.assert_not_called()
+        self.assertEqual(report["standards"]["completed_checks"], 10)
+        self.assertEqual(report["model"], "fixture/policy")
+        self.assertTrue(report["units"][0]["calls"])
+        self.assertFalse(report["units"][0]["skill_loaded"])
+
     def test_configuration_and_process_guards(self):
         with patch.object(review, "WORKFLOW_MODE", "six-phase"):
             self.assertIn("仅支持", review.unavailable())

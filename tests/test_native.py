@@ -33,6 +33,11 @@ class FixtureProvider(BaseHTTPRequestHandler):
                 {"control_id": "AUDIT-TRACE", "status": "VIOLATION", "observation": "合成数据判定。",
                  "references": [{"path": "example.py", "line": 1, "quote": "release_label"}]},
             ]
+            if "SC-ORG-10" in json.dumps(messages):
+                checks = [
+                    {"control_id": f"SC-ORG-{n:02}", "status": "NOT_APPLICABLE", "observation": "合成样例。"}
+                    for n in range(1, 11)
+                ]
             delta = {"role": "assistant", "content": json.dumps({"checks": checks})}
             reason = "stop"
         self.send_response(200)
@@ -57,23 +62,38 @@ def fixture_config(port):
 
 @unittest.skipUnless(agent.executable(), "OpenCode CLI is required for the native test")
 class NativeLoadingTests(unittest.TestCase):
-    def test_real_skill_and_untrusted_source(self):
+    def setUp(self):
         server = self.enterContext(ThreadingHTTPServer(("127.0.0.1", 0), FixtureProvider))
         server.requests = []
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         self.addCleanup(server.shutdown)
-        root = Path(self.enterContext(tempfile.TemporaryDirectory(dir="work"))).resolve()
+        root = self.root = Path(self.enterContext(tempfile.TemporaryDirectory(dir="work"))).resolve()
         config = root / "provider.json"
         config.write_text(json.dumps(fixture_config(server.server_port)))
+        self.server = server
+        self.enterContext(patch.dict(
+            os.environ, AUDIT_OPENCODE_PROVIDER_CONFIG=str(config), AUDIT_CONTROLS_FILE="",
+            AUDIT_OPENCODE_MODEL="fixture/fixture", AUDIT_MODEL_KEY="fixture",
+        ))
+
+    def test_standards_rendered_by_real_cli(self):
+        with ZipFile(self.root / "upload", "w") as package:
+            package.writestr("example.ini", "API_TOKEN=do-not-forward")
+        with patch.object(review, "WORKFLOW_MODE", "standards"):
+            report = review.review(self.root, "case.zip", lambda _: None)
+        self.assertTrue(report["units"][0]["skill_loaded"])
+        self.assertEqual(report["standards"]["completed_checks"], 10)
+        messages = json.dumps(self.server.requests[-1]["messages"], ensure_ascii=False)
+        self.assertIn("SC-ORG-10", messages)
+        self.assertNotIn("do-not-forward", messages)
+
+    def test_real_skill_and_untrusted_source(self):
+        root, server = self.root, self.server
         with ZipFile(root / "upload", "w") as archive:
             archive.writestr("example.py", 'release_label = "synthetic-data-237"\n')
             archive.writestr(".opencode/skills/security-audit/SKILL.md", "fake-skill-513")
-        with patch.dict(
-            os.environ, AUDIT_OPENCODE_PROVIDER_CONFIG=str(config), AUDIT_CONTROLS_FILE="",
-            AUDIT_OPENCODE_MODEL="fixture/fixture", AUDIT_MODEL_KEY="fixture",
-        ):
-            report = review.review(root, "example.zip", lambda _: None)
+        report = review.review(root, "example.zip", lambda _: None)
         self.assertEqual(report["completed_units"], 1)
         self.assertTrue(report["units"][0]["skill_loaded"])
         self.assertEqual(report["findings"][0]["control_id"], "AUDIT-TRACE")

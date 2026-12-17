@@ -22,6 +22,20 @@ bash run.sh verify
 3. `up` 会先做离线检查。启动后 Web 仅监听宿主机 `127.0.0.1:8089`，可通过内网已有的认证代理访问。桥接端口 8091 不发布到宿主机。健康状态表示 CLI 环境和桥接已就绪，模型以本次初始化事件为准。
 4. `verify` 自动上传一个只有平方函数的合成 ZIP，检查任务完成、调用回执和 JSON 下载。预期为 `completed` 且有 `calls`。如模型判断异常请通过审计记录查看合成任务。该检查会调用真实模型，不能用于推断产品准确率。
 
+## 启用 sn0w1e 企业规范自查
+
+本次更新的离线包包含两种模式。默认保留 `controls`。如需逐行检查十条企业规范，在首次部署或按下文升级时，先在同一个终端执行以下命令，再执行 `check`、`up`、`verify`。原有运行中的容器需按维护流程重建才会读取新配置。
+
+```bash
+export AUDIT_WORKFLOW_MODE=standards
+export AUDIT_STANDARDS_MAX_BLOCKS=12
+export AUDIT_STANDARDS_TIMEOUT_SECONDS=900
+```
+
+`standards` 使用随包固定的 sn0w1e 规范和行段校验脚本。每段最多 400 行，包含配置、测试与注释，每段核对十条规范。此模式不加载额外的 `AUDIT_CONTROLS_FILE`。常见敏感值会被遮蔽，规则无法识别所有格式，请只提交获准送往内网模型的内容。模型发现规范偏差或证据不足时，后端用新会话复核。报告的 `skill.mode` 为 `standards`。`verify` 会检查样例是否有效返回 10 项判定。
+
+默认检查 12 个行段，时限 900 秒。可按容量将上限调整到 1 至 1000 个行段、1 至 86400 秒。超出预算的行段、非文本或无法读取的文件均计入缺口。报告 `standards.complete` 表示覆盖及复核记录完整，仍需检查偏差和证据不足项。
+
 ## 本地 Skill 目录
 
 在解压目录运行 `bash run.sh skills-dir`，命令会创建预留目录并输出绝对路径，无需 Docker 或登录。默认目录与 `sec-agent-codeagent/` 同级。例如，在 `/srv/sec-agent/sec-agent-codeagent/` 执行时，目录为 `/srv/sec-agent/skills/`。
@@ -46,11 +60,11 @@ bash run.sh verify
 
 ## 实际范围
 
-Web 使用 Python 后端、SQLite 和单任务队列。只有 Web 容器接收归档并做 Cloudflare 文件规划。桥接容器仅接收已选规范、文本片段和输出格式，无上传卷。CLI 禁用工具、外部 MCP、斜杠命令和自动更新。模型由登录客户端选定。CodeAgent 不执行原生 Skill 或 Six-phase Audit。报告的 `runtime` 为 `codeagent`，`skill.mode` 为 `planner-only`。本包只提供这条文本路径。
+Web 使用 Python 后端、SQLite 和单任务队列。只有 Web 容器接收归档并做 Cloudflare 文件规划。桥接容器仅接收已选规范、文本片段和输出格式，无上传卷。CLI 禁用工具、外部 MCP、斜杠命令和自动更新。模型由登录客户端选定。CodeAgent 不执行原生 Skill 或 Six-phase Audit。报告的 `runtime` 为 `codeagent`，默认 `controls` 模式下 `skill.mode` 为 `planner-only`。
 
 单次输入最多 63,000 UTF-8 字节，终态正文最多 16,000 字符。每个单元最多 600 秒，默认 480 秒无可见正文即停止，可通过 `REVIEW_IDLE_SECONDS` 在 5 至 600 秒内调整。缺少 JSON 对象或 checks 数组时，在原单元时间内使用同一会话纠正一次。单元之间开启新会话。未报告的 token 用量为 null。会话 UUID 只用于桥接内部校验。
 
-沿用本项目规范工作流的每任务 12 单元、15 分钟和每单元源码 48,000 字节预算。已返回的单元可下载阶段性报告，超出预算的内容计入覆盖缺口。该包适合先验证内网连接和小范围规范检查，不覆盖几万文件的完整项目。
+默认 `controls` 模式沿用本项目规范工作流的每任务 12 单元、15 分钟和每单元源码 48,000 字节预算。已返回的单元可下载阶段性报告，超出预算的内容计入覆盖缺口。该包适合先验证内网连接和小范围规范检查，不覆盖几万文件的完整项目。
 
 ## 常见故障
 

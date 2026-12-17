@@ -13,7 +13,7 @@ from zipfile import ZipFile
 
 from backend import main, review, skill
 
-if review.RUNTIME != "codeagent" or review.WORKFLOW_MODE != "controls":
+if review.RUNTIME != "codeagent" or review.WORKFLOW_MODE not in {"controls", "standards"}:
     raise SystemExit("This package requires CodeAgent text mode.")
 for relative in ("bin", "node/bin", "."):
     folder = Path("/home/runner/codeagentcli") / relative
@@ -29,16 +29,23 @@ def offline():
     node = subprocess.check_output(["node", "--version"], text=True).strip()
     if int(node.lstrip("v").split(".")[0]) < 22:
         raise SystemExit("Node.js 22+ required")
+    planner = skill.REVISION
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         snapshot = skill.install_skill(root / "agent")
         source = root / "source"
         source.mkdir()
         (source / "sample.py").write_text("LABEL = 1\n")
-        units = review.source_units(skill.plan_units(source, snapshot, skill.load_controls()))
-        if len(units) != 1:
+        if review.WORKFLOW_MODE == "standards":
+            from backend.standards import REVISION, Inventory, limits
+            planner = REVISION
+            limits(review.MAX_UNITS, review.RUN_LIMIT_SECONDS)
+            count = Inventory(source, snapshot).blocks
+        else:
+            count = len(review.source_units(skill.plan_units(source, snapshot, skill.load_controls())))
+        if count != 1:
             raise SystemExit("Unexpected planner response")
-    print(json.dumps({"python": sys.version.split()[0], "node": node, "planner": skill.REVISION}))
+    print(json.dumps({"python": sys.version.split()[0], "node": node, "planner": planner}))
 
 
 def api(path, content=None):
@@ -58,7 +65,7 @@ def status():
     for _ in range(45):
         try:
             health = api("/api/health")
-            if health["runtime"] != "codeagent" or health["mode"] != "controls":
+            if health["runtime"] != "codeagent" or health["mode"] != review.WORKFLOW_MODE:
                 raise SystemExit("Wrong deployment profile")
             if health["ready"]:
                 print(json.dumps(health, ensure_ascii=False))
@@ -86,6 +93,8 @@ def verify():
             calls = report["units"][0].get("calls", [])
             print(json.dumps({"job": job["id"], "status": job["status"], "model": report["model"],
                               "counts": report["status_counts"], "calls": calls}, ensure_ascii=False))
+            if review.WORKFLOW_MODE == "standards" and report.get("standards", {}).get("completed_checks") != 10:
+                raise SystemExit("Missing enterprise checks")
             if not calls or report.get("runtime") != "codeagent" or job["status"] != "completed":
                 raise SystemExit("Incomplete synthetic review")
             return

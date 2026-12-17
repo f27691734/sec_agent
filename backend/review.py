@@ -9,6 +9,7 @@ from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
+from . import standards, standards_review
 from .agent import OpenCode, executable, model_name, provider_config
 from .archive import unpack
 from .codeagent import CodeAgent
@@ -25,9 +26,9 @@ WORKFLOW_MODE = os.getenv("AUDIT_WORKFLOW_MODE", "controls" if RUNTIME == "codea
 
 def check_runtime():
     if RUNTIME == "codeagent":
-        if WORKFLOW_MODE != "controls":
-            raise ReviewError("CodeAgent 文本桥接仅支持 controls 规范审查，未启动任务。")
-    elif RUNTIME != "opencode" or WORKFLOW_MODE != "guidance":
+        if WORKFLOW_MODE not in {"controls", "standards"}:
+            raise ReviewError("CodeAgent 文本桥接仅支持 controls 或 standards 规范审查，未启动任务。")
+    elif RUNTIME != "opencode" or WORKFLOW_MODE not in {"guidance", "standards"}:
         raise ReviewError("请核对 AUDIT_RUNTIME 和 AUDIT_WORKFLOW_MODE。")
 
 
@@ -42,7 +43,11 @@ def unavailable() -> str | None:
             return "服务端尚未配置 OpenCode。"
         else:
             provider_config(model_name())
-        load_controls()
+        if WORKFLOW_MODE == "standards":
+            standards.limits(MAX_UNITS, RUN_LIMIT_SECONDS)
+            standards.assets()
+        else:
+            load_controls()
     except ReviewError as error:
         return str(error)
     return None
@@ -88,12 +93,18 @@ def review(
     update("解压软件包")
     unpack(workspace / "upload", source, name)
     update("校验技能版本与审查规范")
-    controls = load_controls()
-    definitions = [control.model_dump() for control in controls.values()]
-    fingerprint = hashlib.sha256(json.dumps(definitions, sort_keys=True).encode()).hexdigest()
     agent_dir = workspace / "agent"
     skill = install_skill(agent_dir)
     runtime = CodeAgent() if text_mode else OpenCode(agent_dir, skill)
+    if WORKFLOW_MODE == "standards":
+        blocks, seconds = standards.limits(MAX_UNITS, RUN_LIMIT_SECONDS)
+        return standards_review.run(
+            source, skill, runtime, RUNTIME, update, publish, started=started, deadline=started + seconds,
+            max_units=blocks, unit_timeout=600 if text_mode else UNIT_LIMIT_SECONDS, summarize=summarize,
+        )
+    controls = load_controls()
+    definitions = [control.model_dump() for control in controls.values()]
+    fingerprint = hashlib.sha256(json.dumps(definitions, sort_keys=True).encode()).hexdigest()
     update("Cloudflare 划分源码单元并选择规范")
     plan = plan_units(source, skill, controls)
     units = source_units(plan)
@@ -201,7 +212,7 @@ def summarize(metadata: dict, records: list[dict], gaps: list[dict], *, final: b
                 "unit_id": record["id"], "review_status": "pending_manual_review",
             })
     severity_order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
-    findings.sort(key=lambda f: (severity_order[f["severity"]], f["path"], f["line"]))
+    findings.sort(key=lambda f: (severity_order.get(f.get("severity"), 4), f["path"], f["line"]))
     return {
         **metadata,
         "is_final": final,
