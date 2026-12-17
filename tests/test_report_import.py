@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from backend import main, review
+from backend import main
 
 
 def sample():
@@ -69,13 +69,9 @@ def package(files):
 
 class ImportTests(unittest.TestCase):
     def setUp(self):
-        root = self.enterContext(tempfile.TemporaryDirectory(dir="work"))
+        root = self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(patch.object(main, "DATA", Path(root).resolve()))
-        self.enterContext(patch.object(review, "RUNTIME", "codeagent"))
-        self.enterContext(patch.object(review, "unavailable", side_effect=AssertionError("unexpected runtime check")))
-        self.enterContext(patch.object(review, "review", side_effect=AssertionError("unexpected scan")))
         self.client = self.enterContext(TestClient(main.app))
-        self.enterContext(patch.object(main.app.state.executor, "submit", side_effect=AssertionError("queued job")))
 
     def upload(self, data):
         return self.client.post("/api/audits/import", content=data, headers={"Content-Type": "application/zip"})

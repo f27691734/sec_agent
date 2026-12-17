@@ -3,9 +3,9 @@ import { ref, onMounted, onUnmounted } from 'vue'
 import { ArrowDownToLine } from 'lucide-vue-next'
 import { renderArchitecture } from './architecture'
 
-const props = defineProps({ structure: Boolean, jobId: { type: String, required: true } })
+const props = defineProps({ jobId: { type: String, required: true } })
 const url = '/api/audits/' + encodeURIComponent(props.jobId)
-const filename = props.structure ? 'project-structure.md' : 'architecture.md'
+const filename = 'architecture.md'
 const controller = new AbortController()
 const page = ref(null)
 const error = ref('')
@@ -34,7 +34,7 @@ onUnmounted(() => controller.abort())
 <template>
   <section class="panel coverage">
     <div class="section-bar">
-      <h2>{{ structure ? '项目结构概览' : '架构分析' }}</h2>
+      <h2>架构分析</h2>
       <div class="row">
         <button v-if="page" class="small-link" @click="source = !source">{{ source ? '预览' : '原文' }}</button>
         <a class="small-link" :href="url + '/artifacts/' + filename"><ArrowDownToLine :size="15"/> {{ filename }}</a>

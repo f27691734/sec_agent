@@ -1,12 +1,10 @@
 import hashlib
 import io
 import json
-import logging
 import os
-import shutil
 import sqlite3
+import tempfile
 import zipfile
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from typing import Literal
@@ -18,15 +16,17 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StrictBool
 from starlette.concurrency import run_in_threadpool
 
-from . import dashboard, review
-from .archive import ARCHIVE_SUFFIXES, REPORT_FILES, REPORT_LIMIT, UPLOAD_LIMIT, ArchiveError, report_files
+from . import dashboard, threat
+from .archive import ARCHIVE_SUFFIXES, REPORT_FILES, REPORT_LIMIT, UPLOAD_LIMIT, ArchiveError, report_files, unpack
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(os.getenv("AUDIT_DATA_DIR", ROOT / ".audit-data")).resolve()
 WEB = ROOT / "frontend/dist"
-MAX_ACTIVE = 4
-RETENTION_DAYS = 7
-LOGGER = logging.getLogger(__name__)
+RETENTION_DAYS = int(os.getenv("AUDIT_RETENTION_DAYS", "7"))
+if RETENTION_DAYS < 0:
+    raise ValueError("AUDIT_RETENTION_DAYS must be non-negative")
+PHASES = ("架构与范围", "覆盖与规范", "候选复核", "结果整理", "记录复核", "报告交付")
+Profile = Literal["quick", "standard", "deep"]
 
 
 def connection():
@@ -58,25 +58,27 @@ async def lifespan(app: FastAPI):
                 filename TEXT NOT NULL, content BLOB NOT NULL, PRIMARY KEY(job_id, filename)
             )
         """)
+
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}
+        for column in ("mode TEXT", "phase INTEGER", "result_sha TEXT"):
+            if column.split()[0] not in columns:
+                db.execute("ALTER TABLE jobs ADD COLUMN " + column)
         dashboard.initialize(db)
-        db.execute(
-            "UPDATE jobs SET status='failed', stage='任务中断', error=? "
-            "WHERE status IN ('uploading','queued','running')",
-            ("服务已重启，请重新上传软件包。",),
-        )
-        db.execute(
-            "DELETE FROM jobs WHERE julianday(created_at) < julianday('now', ?)",
-            (f"-{RETENTION_DAYS} days",),
-        )
-    for folder in (DATA / "jobs").iterdir():
-        if folder.is_dir() and not folder.is_symlink():
-            shutil.rmtree(folder)
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        app.state.executor = executor
-        yield
+        # Old scan_mode values on policy jobs were labels only. Never relabel those as six-phase runs.
+        db.execute("""UPDATE jobs SET mode='audit', result_sha=sha256
+                      WHERE mode IS NULL AND id IN (SELECT job_id FROM import_counts)""")
+        purge_expired(db)
+    yield
 
 
-app = FastAPI(title="Sec Agent", version="1.0.0", lifespan=lifespan)
+def purge_expired(db):
+    if not RETENTION_DAYS:
+        return
+    db.execute("DELETE FROM jobs WHERE mode IS NOT NULL AND julianday(created_at) < julianday('now', ?)",
+               (f"-{RETENTION_DAYS} days",))
+
+
+app = FastAPI(title="Sec Agent", version="2.0.0", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -87,69 +89,27 @@ async def audit_cache_control(request: Request, call_next):
     return response
 
 
-def get_job(job_id: str, report: bool = True) -> dict:
-    with connection() as db:
-        row = db.execute(
-            "SELECT * FROM jobs WHERE id=? AND julianday(created_at) >= julianday('now', ?)",
-            (job_id, f"-{RETENTION_DAYS} days"),
-        ).fetchone()
+def get_job(key: str, db=None) -> dict:
+    if db is None:
+        with connection() as conn:
+            return get_job(key, conn)
+    row = db.execute(
+        "SELECT * FROM jobs WHERE id=? AND mode IS NOT NULL AND (?=0 OR julianday(created_at) >= julianday('now', ?))",
+        (key, RETENTION_DAYS, f"-{RETENTION_DAYS} days"),
+    ).fetchone()
     if row is None:
-        raise HTTPException(404, "找不到该审计任务。")
-    data = dict(row)
-    raw_report = data.pop("report")
-    if report:
-        data["report"] = json.loads(raw_report) if raw_report else None
-    return data
-
-
-def execute(job_id: str, workspace: Path, name: str):
-    def update(stage: str):
-        with connection() as db, db:
-            db.execute("UPDATE jobs SET status='running', stage=? WHERE id=?", (stage, job_id))
-
-    def publish(snapshot: dict):
-        with connection() as db, db:
-            db.execute(
-                "UPDATE jobs SET report=? WHERE id=? AND status='running'",
-                (json.dumps(snapshot, ensure_ascii=False), job_id),
-            )
-
-    try:
-        result = review.review(workspace, name, update, publish=publish)
-        partial = bool(result["gaps"] or result["status_counts"].get("INSUFFICIENT_EVIDENCE"))
-        status = "partial" if partial else "completed"
-        with connection() as db, db:
-            db.execute(
-                "UPDATE jobs SET status=?, stage=?, report=? WHERE id=?",
-                (status, "报告已生成", json.dumps(result, ensure_ascii=False), job_id),
-            )
-            dashboard.record(db, job_id, result)
-    except (ArchiveError, review.ReviewError) as error:
-        fail(job_id, str(error))
-    except Exception:
-        LOGGER.exception("Audit adapter failed for job %s", job_id)
-        fail(job_id, "审计服务发生内部错误。")
-    finally:
-        shutil.rmtree(workspace, ignore_errors=True)
-
-
-def fail(job_id: str, message: str):
-    with connection() as db, db:
-        db.execute(
-            "UPDATE jobs SET status='failed', stage='审计失败', error=? WHERE id=?",
-            (message, job_id),
-        )
+        raise HTTPException(404, "找不到任务或已过期。")
+    job = dict(row)
+    if job["report"]:
+        job["report"] = json.loads(job["report"])
+    return job
 
 
 @app.get("/api/health")
 def health():
-    reason = review.unavailable()
-    return {
-        "ready": reason is None, "reason": reason, "runtime": review.RUNTIME,
-        "model": None if review.RUNTIME == "codeagent" else review.model_name() or None,
-        "version": app.version, "skill": "security-audit", "mode": review.WORKFLOW_MODE,
-        "upload_limit_bytes": UPLOAD_LIMIT, "report_limit_bytes": REPORT_LIMIT,
-    }
+    return {"modes": ["audit", "threat"], "audit_execution": "manual", "phases": PHASES,
+            "upload_limit_bytes": UPLOAD_LIMIT, "report_limit_bytes": REPORT_LIMIT,
+            "retention_days": RETENTION_DAYS}
 
 
 @app.get("/api/dashboard")
@@ -161,82 +121,128 @@ def overview():
 @app.get("/api/audits")
 def audits():
     with connection() as db, db:
-        db.execute(
-            "DELETE FROM jobs WHERE status IN ('completed','partial','failed') "
-            "AND julianday(created_at) < julianday('now', ?)",
-            (f"-{RETENTION_DAYS} days",),
-        )
-        rows = db.execute(
-            "SELECT id, name, bytes, scan_mode, status, stage, created_at, error, files, lines, found, confirmed, "
-            "CASE WHEN EXISTS (SELECT 1 FROM import_counts WHERE job_id=jobs.id) THEN 'sn0w1e_skill' END AS source "
-            "FROM jobs LEFT JOIN audit_counts ON jobs.id=audit_counts.job_id "
-            "WHERE status != 'uploading' ORDER BY created_at DESC LIMIT 30"
-        ).fetchall()
+        purge_expired(db)
+        rows = db.execute("""
+            SELECT id, name, mode, scan_mode, phase, status, stage, created_at, bytes, found, confirmed,
+                   CASE WHEN result_sha IS NOT NULL THEN 'sn0w1e_skill' END AS source
+            FROM jobs LEFT JOIN audit_counts ON jobs.id=audit_counts.job_id
+            WHERE mode IS NOT NULL ORDER BY created_at DESC, jobs.rowid DESC
+        """).fetchall()
     return [dict(row) for row in rows]
 
 
-@app.post("/api/audits", status_code=202)
-async def upload(
-    request: Request,
-    filename: str = Query(min_length=1, max_length=200),
-    scan_mode: Literal["deep", "standard", "quick", "threat"] = Query(
-        "standard", description="用户选择的扫描模式，当前仅记录在任务中。"
-    ),
-):
-    if len(request.query_params.getlist("scan_mode")) > 1:
-        raise HTTPException(422, "每次上传只能选择一种扫描模式。")
-    if reason := review.unavailable():
-        raise HTTPException(503, reason)
-    name = filename.replace("\\", "/").rsplit("/", 1)[-1]
-    if not name.lower().endswith(ARCHIVE_SUFFIXES) or any(ord(ch) < 32 for ch in name):
-        raise HTTPException(415, "请上传 ZIP、TAR、TAR.GZ 或 TGZ 格式的源码包。")
-    if request.headers.get("content-type", "").split(";", 1)[0] != "application/octet-stream":
-        raise HTTPException(415, "上传请求须使用 application/octet-stream。")
-    length = request.headers.get("content-length")
-    if length and (not length.isdecimal() or len(length) > 10 or int(length) > UPLOAD_LIMIT):
-        raise HTTPException(413, f"软件包不能超过 {UPLOAD_LIMIT // (1024 * 1024)} MiB。")
-
-    job_id = str(uuid4())
-    workspace = DATA / "jobs" / job_id
+def register(folder: Path, name: str, size: int, sha: str, mode: str, profile: str | None):
+    root = folder / "source"
+    unpack(folder / "upload", root, name)
+    entries = list(root.iterdir())
+    if len(entries) == 1 and entries[0].is_dir() and entries[0].name not in {"docs", ".security"}:
+        root = entries[0]
+    paths = [p for p in root.rglob("*") if p.is_file()]
+    if not paths:
+        raise ArchiveError("项目中没有文件。")
+    key = str(uuid4())
+    if mode == "threat":
+        model = threat.draft(root, paths, name)
+        status, stage, phase = "draft", "模型草稿", None
+        report = json.dumps(model, ensure_ascii=False)
+    else:
+        # 这里只登记项目摘要。阶段由人工记录，不启动审计或按上传成功推断完成。
+        status, stage, phase, report = "waiting", PHASES[0], 1, None
     with connection() as db, db:
-        db.execute("BEGIN IMMEDIATE")
-        active = db.execute(
-            "SELECT count(*) FROM jobs WHERE status IN ('uploading','queued','running')"
-        ).fetchone()[0]
-        if active >= MAX_ACTIVE:
-            raise HTTPException(429, "审计队列已满，请稍后再试。")
-        db.execute(
-            "INSERT INTO jobs(id, name, scan_mode, status, stage) VALUES (?, ?, ?, 'uploading', '接收软件包')",
-            (job_id, name, scan_mode),
-        )
-    size = 0
-    digest = hashlib.sha256()
-    try:
-        workspace.mkdir(mode=0o700)
-        with (workspace / "upload").open("xb") as file:
+        db.execute("""INSERT INTO jobs(id,name,bytes,sha256,mode,scan_mode,status,stage,phase,report)
+                      VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                   (key, name, size, sha, mode, profile, status, stage, phase, report))
+    return get_job(key)
+
+
+@app.post("/api/audits", status_code=201)
+async def upload(request: Request, filename: str = Query(min_length=1, max_length=200),
+                 mode: Literal["audit", "threat"] | None = None, profile: Profile | None = None,
+                 scan_mode: Literal["quick", "standard", "deep", "threat"] | None = None):
+    """登记六阶段项目或创建威胁模型草稿。兼容旧客户端的单个 scan_mode 参数。"""
+    if any(len(request.query_params.getlist(k)) > 1 for k in ("mode", "profile", "scan_mode", "filename")):
+        raise HTTPException(422, "请勿重复传递参数。")
+    if scan_mode:
+        if mode or profile:
+            raise HTTPException(422, "scan_mode 与 mode、profile 不可混用。")
+        if scan_mode == "threat":
+            mode = "threat"
+        else:
+            profile = scan_mode
+    mode = mode or "audit"
+    if mode == "threat" and profile:
+        raise HTTPException(422, "威胁建模没有审计档位。")
+    if mode == "audit":
+        profile = profile or "standard"
+    if not filename.lower().endswith(ARCHIVE_SUFFIXES) or not filename.isprintable() or any(
+            c in filename for c in "/\\"):
+        raise HTTPException(415, "请选择 ZIP、TAR、TAR.GZ 或 TGZ 文件。")
+    if request.headers.get("content-type", "").split(";")[0] != "application/octet-stream":
+        raise HTTPException(415, "请使用 application/octet-stream。")
+    with tempfile.TemporaryDirectory(dir=DATA / "jobs") as temp:
+        folder = Path(temp)
+        digest = hashlib.sha256()
+        size = 0
+        with (folder / "upload").open("xb") as stream:
             async for chunk in request.stream():
                 size += len(chunk)
                 if size > UPLOAD_LIMIT:
-                    raise HTTPException(413, f"软件包不能超过 {UPLOAD_LIMIT // (1024 * 1024)} MiB。")
+                    raise HTTPException(413, "源码包超过大小上限。")
                 digest.update(chunk)
-                file.write(chunk)
-        if size == 0:
-            raise HTTPException(400, "软件包为空。")
-        with connection() as db, db:
-            db.execute(
-                "UPDATE jobs SET bytes=?, sha256=?, status='queued', stage='等待审计' WHERE id=?",
-                (size, digest.hexdigest(), job_id),
-            )
-        app.state.executor.submit(execute, job_id, workspace, name)
-    except BaseException:
-        with connection() as db, db:
-            db.execute("DELETE FROM jobs WHERE id=?", (job_id,))
-        shutil.rmtree(workspace, ignore_errors=True)
-        raise
-    return get_job(job_id)
+                stream.write(chunk)
+        try:
+            return await run_in_threadpool(register, folder, filename, size, digest.hexdigest(), mode, profile)
+        except (ArchiveError, UnicodeError) as exc:
+            raise HTTPException(422, str(exc)) from exc
 
 
-def save_import(data: bytes, zipped: bool, filename: str) -> tuple[dict, bool]:
+@app.put("/api/audits/{job_id}/phase")
+def set_phase(job_id: UUID, phase: int = Query(ge=1, le=6)):
+    with connection() as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        job = get_job(str(job_id), db)
+        if job["status"] != "waiting":
+            raise HTTPException(409, "仅待提交的审计任务可以记录阶段。")
+        db.execute("UPDATE jobs SET phase=?,stage=? WHERE id=?", (phase, PHASES[phase - 1], job["id"]))
+        return get_job(job["id"], db)
+
+
+class ModelEdit(BaseModel, extra="forbid"):
+    content: str
+    revision: int
+    final: StrictBool = False
+
+
+@app.put("/api/audits/{job_id}/threat-model")
+def edit_model(job_id: UUID, edit: ModelEdit):
+    if not edit.content.strip() or "\0" in edit.content or len(edit.content.encode()) > threat.MAX_DOCUMENT:
+        raise HTTPException(422, "模型不能为空或超过 256 KiB。")
+    with connection() as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        job = get_job(str(job_id), db)
+        if job["mode"] != "threat":
+            raise HTTPException(409, "该任务不是威胁建模。")
+        model = job["report"]
+        if model["revision"] != edit.revision:
+            raise HTTPException(409, "模型已更新，请保留本地内容后刷新。")
+        model.update(content=edit.content, revision=edit.revision + 1)
+        status, stage = ("completed", "已确认") if edit.final else ("draft", "模型草稿")
+        db.execute("UPDATE jobs SET report=?,status=?,stage=? WHERE id=?",
+                   (json.dumps(model, ensure_ascii=False), status, stage, job["id"]))
+        return get_job(job["id"], db)
+
+
+@app.delete("/api/audits/{job_id}", status_code=204)
+def delete(job_id: UUID):
+    with connection() as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        key = get_job(str(job_id), db)["id"]
+        db.execute("DELETE FROM jobs WHERE id=?", (key,))
+        db.execute("DELETE FROM audit_counts WHERE job_id=?", (key,))
+        db.execute("DELETE FROM import_counts WHERE job_id=?", (key,))
+
+
+def save_import(data: bytes, zipped: bool, filename: str, target: UUID | None) -> tuple[dict, bool]:
     files = report_files(data, zipped)
     report = dashboard.imported_report(files)
     meta = report["metadata"]
@@ -251,24 +257,34 @@ def save_import(data: bytes, zipped: bool, filename: str) -> tuple[dict, bool]:
     encoded = json.dumps(report, ensure_ascii=False, allow_nan=False)
     with connection() as db, db:
         db.execute("BEGIN IMMEDIATE")
-        existing = db.execute(
-            "SELECT id FROM jobs JOIN import_counts ON jobs.id=import_counts.job_id "
-            "WHERE sha256=? AND julianday(created_at) >= julianday('now', ?)",
-            (sha, f"-{RETENTION_DAYS} days"),
-        ).fetchone()
-        if existing:
-            job_id = existing["id"]
+        if target:
+            job = get_job(str(target), db)
+            if job["mode"] != "audit":
+                raise HTTPException(409, "威胁模型不能接收审计结果。")
+            if job["result_sha"] == sha:
+                return job, True
+            if job["status"] != "waiting":
+                raise HTTPException(409, "此任务已有报告，不能覆盖。")
+            if meta["profile"] and meta["profile"] != job["scan_mode"]:
+                raise HTTPException(409, "报告档位与任务不一致。")
+            job_id = job["id"]
+            db.execute("""UPDATE jobs SET result_sha=?,report=?,status=?,stage='报告已导入',phase=NULL
+                          WHERE id=?""", (sha, encoded, status, job_id))
         else:
+            purge_expired(db)
+            existing = db.execute(
+                "SELECT id FROM jobs WHERE mode='audit' AND result_sha=? ORDER BY rowid DESC LIMIT 1", (sha,),
+            ).fetchone()
+            if existing:
+                return get_job(existing["id"], db), True
             job_id = str(uuid4())
-            db.execute(
-                "INSERT INTO jobs(id, name, bytes, sha256, status, stage, scan_mode, report) "
-                "VALUES (?, ?, ?, ?, ?, '报告已导入', ?, ?)",
-                (job_id, name, sum(map(len, files.values())), sha, status, meta["profile"], encoded),
-            )
-            db.executemany("INSERT INTO report_files VALUES (?, ?, ?)",
-                           ((job_id, key, value) for key, value in files.items()))
-            dashboard.record(db, job_id, report)
-    return get_job(job_id), bool(existing)
+            db.execute("""INSERT INTO jobs(id,name,bytes,result_sha,status,stage,mode,scan_mode,report)
+                          VALUES (?,?,?,?,?,'报告已导入','audit',?,?)""",
+                       (job_id, name, sum(map(len, files.values())), sha, status, meta["profile"], encoded))
+        db.executemany("INSERT INTO report_files VALUES (?, ?, ?)",
+                       ((job_id, key, value) for key, value in files.items()))
+        dashboard.record(db, job_id, report)
+        return get_job(job_id, db), False
 
 
 @app.post(
@@ -283,12 +299,15 @@ def save_import(data: bytes, zipped: bool, filename: str) -> tuple[dict, bool]:
         ]}, "example": {"findings.json": [], "run-metadata.json": {"profile": "standard"}}},
     }}},
 )
-async def import_report(request: Request, response: Response, filename: str = Query("", max_length=255)):
+async def import_report(request: Request, response: Response, filename: str = Query("", max_length=255),
+                        target: UUID | None = None):
     """导入已有 audit 结果。接受单次运行的 ZIP、findings 数组或按原始文件名组织的 JSON 对象。
 
     对象的值可使用原文件的 UTF-8 文本。也可直接提交解析后的 JSON，JSONL 可用行对象数组。
-    同一组文件在保留期内按内容去重。响应的 report 包含统计、问题、覆盖台账摘要和规范判定。
+    指定 target 时仅提交到该待处理任务。独立导入在保留期内按内容去重。响应的 report 包含统计、问题、覆盖台账摘要和规范判定。
     """
+    if len(request.query_params.getlist("target")) > 1:
+        raise HTTPException(422, "每次只能提交给一个任务。")
     content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if content_type not in {"application/json", "application/zip"}:
         raise HTTPException(415, "请使用 application/json 或 application/zip 导入报告。")
@@ -298,7 +317,7 @@ async def import_report(request: Request, response: Response, filename: str = Qu
             raise HTTPException(413, f"报告不得超过 {REPORT_LIMIT // 1024**2} MiB。")
         data.write(chunk)
     try:
-        job, duplicate = await run_in_threadpool(save_import, data.getvalue(), content_type == "application/zip", filename)
+        job, duplicate = await run_in_threadpool(save_import, data.getvalue(), content_type == "application/zip", filename, target)
     except ArchiveError as exc:
         raise HTTPException(422, str(exc)) from exc
     except (UnicodeError, RecursionError) as exc:
@@ -324,113 +343,20 @@ def confirm_finding(job_id: UUID, index: int, decision: Confirmation):
     key = str(job_id)
     with connection() as db, db:
         db.execute("BEGIN IMMEDIATE")
-        row = db.execute(
-            "SELECT status, report FROM jobs WHERE id=? AND julianday(created_at) >= julianday('now', ?)",
-            (key, f"-{RETENTION_DAYS} days"),
-        ).fetchone()
-        if not row:
-            raise HTTPException(404, "找不到该审计任务。")
-        report = json.loads(row["report"]) if row["report"] else {}
-        if row["status"] not in ("completed", "partial") or not report.get("is_final", True):
-            raise HTTPException(409, "仅可确认最终报告中的问题。")
+        job = get_job(key, db)
+        report = job["report"]
+        if not job["result_sha"]:
+            raise HTTPException(409, "请先提交六阶段报告。")
         if not 0 <= index < len(report.get("findings", [])):
             raise HTTPException(404, "该问题不存在。")
-        imported = report.get("source") == "sn0w1e_skill"
-        if imported and report["findings"][index].get("verdict") == "rejected":
+        if report["findings"][index].get("verdict") == "rejected":
             raise HTTPException(409, "已排除项不计入人工确认。")
         state = "confirmed" if decision.confirmed else "pending_manual_review"
         report["findings"][index]["review_status"] = state
-        if imported:
-            report["summary"]["confirmed"] = sum(item.get("review_status") == "confirmed" for item in report["findings"])
+        report["summary"]["confirmed"] = sum(item.get("review_status") == "confirmed" for item in report["findings"])
         db.execute("UPDATE jobs SET report=? WHERE id=?", (json.dumps(report, ensure_ascii=False), key))
         dashboard.record(db, key, report)
         return {"review_status": state, "totals": dashboard.totals(db)}
-
-
-VERDICTS = {
-    "VIOLATION": "疑似不符合",
-    "COMPLIANT": "符合",
-    "INSUFFICIENT_EVIDENCE": "证据不足",
-    "NOT_APPLICABLE": "不适用",
-}
-
-
-def markdown(job: dict) -> str:
-    report = job["report"]
-    if report.get("source") == "sn0w1e_skill":
-        return dashboard.imported_markdown(job)
-    if "artifacts" in report:
-        return report["artifacts"]["REPORT.md"]
-    lines = [
-        "# 软件包静态审计报告",
-        "",
-        "> 以下为静态规范审查结果。人工确认状态由审计人员标记。",
-        "",
-        f"- 软件包：{job['name']}",
-        f"- 创建时间：{job['created_at']}",
-        f"- SHA-256：{job['sha256']}",
-        f"- 审计引擎：{report['engine']} (`{report['revision']}`)",
-        f"- 模型：{report['model']}",
-        f"- 已审文件：{len(report['reviewed'])} / {report['planned_files']} 个规划文件",
-    ]
-    if "reviewed_lines" in report:
-        lines.append(f"- 已审代码行数：{report['reviewed_lines']}")
-    if report.get("is_final") is False:
-        state = "任务已中断" if job["status"] == "failed" else "任务进行中"
-        lines += ["", f"> 阶段性结果 · {state}，尚有 {report['pending_units']} 个单元未返回。", ""]
-    elif job.get("status") == "partial":
-        lines += ["", "> 任务已结束，仅部分覆盖。请查看证据不足项和审计范围。", ""]
-    if "units" in report:
-        lines.extend([
-            f"- 技能模式：{report['skill']['mode']}",
-            f"- 规范集 SHA-256：{report['controls_sha256']}",
-            f"- 已完成单元：{report['completed_units']} / {report['planned_units']}",
-            f"- 总用时：{report['timings_ms']['total']} ms",
-            "- 规范判定：" + "，".join(
-                f"{label} {report['status_counts'].get(key, 0)}" for key, label in VERDICTS.items()
-            ),
-        ])
-    lines += ["", "## 发现问题", ""]
-    for item in report["findings"]:
-        lines.extend([
-            f"### [{item['severity'].upper()}] {item['title']}",
-            "",
-            "- 人工确认状态：" + ("已确认为问题" if item.get("review_status") == "confirmed" else "待人工确认"),
-            f"- 静态观察：{item['observation']}",
-        ])
-        if "references" in item:
-            lines.append(f"- 规范：{item['control_id']}")
-            if "unit_id" in item:
-                lines.append(f"- 单元：{item['unit_id']}")
-            for ref in item["references"]:
-                lines.append(f"- `{ref['path']}:{ref['line']}` · 行 SHA-256 `{ref['line_sha256']}`")
-        else:
-            lines.append(f"- 文件位置：`{item['path']}:{item['line']}`")
-        lines.append("")
-    if not report["findings"]:
-        lines += ["已返回结果中暂无待确认项。请一并查看证据不足项和覆盖范围。", ""]
-    if "units" in report:
-        lines.extend(["## 单元判定", ""])
-        for unit in report["units"]:
-            loaded = "已核验技能" if unit["skill_loaded"] else "无有效技能回执"
-            if report.get("runtime") == "codeagent":
-                loaded = "CodeAgent 文本模式 · 仅使用上游文件规划"
-            lines.extend([f"### {unit['id']} · {loaded} · {unit['duration_ms']} ms", ""])
-            lines.extend(f"- `{path}`" for path in unit["paths"])
-            for check in unit["checks"]:
-                lines.append(
-                    f"- {check['control_id']} · {VERDICTS[check['status']]} · {check['observation']}"
-                )
-            lines.append("")
-    lines.extend(["## 审计范围", "", "### 已审文件", ""])
-    lines.extend(f"- `{path}`" for path in report["reviewed"])
-    for group in report["gaps"]:
-        lines += ["", f"### {group['reason']}", ""]
-        lines.extend(f"- `{path}`" for path in group["paths"])
-    for reason, group in report["skipped"].items():
-        lines += ["", f"### Cloudflare 筛除 · {reason}（{group['count']} 个）", ""]
-        lines.extend(f"- `{path}`" for path in group["files"])
-    return "\n".join(lines) + "\n"
 
 
 @app.get("/api/audits/{job_id}/report")
@@ -438,6 +364,10 @@ def download(job_id: UUID, format: str = Query("md", pattern="^(md|json|zip)$"))
     job = get_job(str(job_id))
     if not job["report"]:
         raise HTTPException(409, "报告尚不可下载。")
+    if job["mode"] == "threat" and format == "md":
+        return PlainTextResponse(job["report"]["content"], media_type="text/markdown", headers={
+            "Content-Disposition": 'attachment; filename="THREAT-MODEL.md"', "X-Content-Type-Options": "nosniff",
+        })
     if format == "zip":
         if job["report"].get("source") != "sn0w1e_skill":
             raise HTTPException(404, "此任务没有导入的原始文件。")
@@ -449,7 +379,7 @@ def download(job_id: UUID, format: str = Query("md", pattern="^(md|json|zip)$"))
         content = output.getvalue()
         media_type = "application/zip"
     else:
-        content = markdown(job) if format == "md" else json.dumps(job, ensure_ascii=False, indent=2)
+        content = dashboard.imported_markdown(job) if format == "md" else json.dumps(job, ensure_ascii=False, indent=2)
         media_type = "text/markdown" if format == "md" else "application/json"
     return Response(
         content,
@@ -475,14 +405,10 @@ def architecture(job_id: UUID):
         if row and row["size"] > 256 * 1024:
             raise HTTPException(413, "架构文档超过 256 KiB，请下载原件查看。")
         content = row["preview"].decode("utf-8-sig") if row and row["preview"] else ""
-    elif report.get("units") and not report.get("artifacts") and report.get("is_final"):
-        content = dashboard.project_structure(report)
     else:
-        content = report.get("artifacts", {}).get("architecture.md", "")
+        raise HTTPException(404, "该任务没有架构报告。")
     if not content.strip():
         raise HTTPException(404, "这次审计没有可预览的 architecture.md。")
-    if len(content.encode()) > 256 * 1024:
-        raise HTTPException(413, "架构文档超过 256 KiB，请下载原件查看。")
     return {"format": "markdown", "content": content}
 
 
@@ -501,24 +427,7 @@ def artifact(job_id: UUID, filename: str):
         return Response(row["content"], media_type=types[Path(filename).suffix], headers={
             "Content-Disposition": f'attachment; filename="{filename}"', "X-Content-Type-Options": "nosniff",
         })
-    if (filename == "project-structure.md" and report and report.get("units")
-            and not report.get("artifacts") and report.get("is_final")):
-        return PlainTextResponse(dashboard.project_structure(report), headers={
-            "Content-Disposition": 'attachment; filename="project-structure.md"',
-            "X-Content-Type-Options": "nosniff",
-        })
-    if review.RUNTIME == "codeagent":
-        raise HTTPException(404, "文本模式通过报告接口提供 Markdown 和 JSON。")
-    from .sixphase import ARTIFACTS
-    if filename not in ARTIFACTS:
-        raise HTTPException(404, "未知审计产物。")
-    if not report or filename not in report.get("artifacts", {}):
-        raise HTTPException(409, "审计产物尚不可用。")
-    return PlainTextResponse(
-        report["artifacts"][filename],
-        media_type="application/json" if filename.endswith(".json") else "text/markdown",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+    raise HTTPException(404, "未导入该文件。")
 
 
 if (WEB / "assets").is_dir():

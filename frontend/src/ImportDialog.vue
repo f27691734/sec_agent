@@ -7,6 +7,7 @@ const emit = defineEmits(['imported'])
 const names = ['findings.json', 'run-metadata.json', 'coverage-ledger.json', 'standards-results.jsonl',
   'REPORT.md', 'FINDINGS-DETAIL.md', 'NEEDS-VALIDATION.md', 'architecture.md']
 const dialog = ref()
+const target = ref(null)
 const input = ref()
 const folder = ref()
 function pickFolder(event) {
@@ -23,7 +24,8 @@ const busy = ref(false)
 const error = ref('')
 const zipped = computed(() => files.value.length === 1 && /\.zip$/i.test(files.value[0].name))
 const bytes = computed(() => files.value.reduce((sum, file) => sum + file.size, 0))
-function open() {
+function open(job = null) {
+  target.value = job
   error.value = ''
   files.value = []
   visible.value = true
@@ -68,7 +70,9 @@ async function submit() {
       body = JSON.stringify(contents)
     }
     const filename = zipped.value ? files.value[0].name : 'findings.json'
-    const job = await props.request('/api/audits/import?' + new URLSearchParams({ filename }), {
+    const params = new URLSearchParams({ filename })
+    if (target.value) params.set('target', target.value.id)
+    const job = await props.request('/api/audits/import?' + params, {
       method: 'POST', headers: { 'Content-Type': zipped.value ? 'application/zip' : 'application/json' }, body,
     })
     dialog.value.close()
@@ -89,6 +93,7 @@ async function submit() {
         <h2 id="import-title">导入报告</h2>
         <button class="icon-button" :disabled="busy" aria-label="关闭导入窗口" @click="dialog.close()"><X :size="21"/></button>
       </div>
+      <p v-if="target"><strong>{{ target.name }}</strong> · {{ target.scan_mode }}<br/>请核对项目和版本，提交后不能覆盖此任务的报告。</p>
       <p>选择同一次审计的输出文件，或一个包含这些文件的 ZIP 包。导入只读取结果，不会启动扫描。</p>
       <p><strong>必选</strong>　findings.json<br/>可一并选择运行信息、覆盖台账、规范记录和原始 Markdown 报告。</p>
       <details>
