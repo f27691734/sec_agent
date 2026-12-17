@@ -4,6 +4,7 @@ __pycache__/
 .env
 knowledge/local*.json
 /skills/*
+!/skills/.gitkeep
 work/
 .audit-data/
 frontend/node_modules/

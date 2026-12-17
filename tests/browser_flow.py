@@ -24,13 +24,29 @@ def check(page, out, url):
     def click(label):
         page.get_by_role("button", name=label, exact=True).click()
 
-    def supply():
-        page.locator("main>section input[type=file]").set_input_files({
-            "name": "demo.zip", "mimeType": "application/zip", "buffer": source_archive(),
+    def supply(name="demo.zip"):
+        page.locator(".dropzone input[type=file]").set_input_files({
+            "name": name, "mimeType": "application/zip", "buffer": source_archive(),
         })
 
+    page.get_by_text("暂无审计记录").wait_for()
+    assert page.locator(".metric").count() == 4
+    assert page.get_by_role("radio", name="标准审计").is_checked()
+    click("切换深色模式")
+    page.reload()
+    click("切换浅色模式")
+    click("使用帮助")
+    page.get_by_text("服务与帮助").wait_for()
+    click("关闭")
+    click("示例报告")
+    page.get_by_text("示例审计报告").wait_for()
+    page.locator(".finding-title").first.click()
+    assert page.get_by_role("button", name="确认为问题").count() == 0
+    click("返回列表")
     supply()
-    click("创建审计任务")
+    with page.expect_request("**/api/audits?*") as created:
+        click("创建审计任务")
+    assert "mode=audit&profile=standard" in created.value.url
     page.get_by_text("当前阶段 · 1 / 6").wait_for()
     page.locator(".phases button").last.click()
     page.get_by_text("当前阶段 · 6 / 6").wait_for()
@@ -58,12 +74,20 @@ def check(page, out, url):
     click("覆盖与原件")
     click("安全问题")
     click("返回列表")
-    click("威胁建模")
-    supply()
-    click("打开模型草稿")
+    page.locator(".job-row [data-title=文件]", has_text="1").wait_for()
+    page.locator(".job-row [data-title=行数]", has_text="400").wait_for()
+    page.locator(".job-row [data-title=确认]", has_text="1").wait_for()
+    page.get_by_role("radio", name="威胁建模").check()
+    supply("model.zip")
+    with page.expect_request("**/api/audits?*") as created:
+        click("打开模型草稿")
+    assert "mode=threat" in created.value.url and "profile=" not in created.value.url
     box = page.locator("textarea")
     assert "## Principals" in box.input_value()
     box.fill("# 我的模型\n\n## System\n\n测试模型")
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    click("审计记录")
+    assert "我的模型" in box.input_value()
     click("保存草稿")
     page.get_by_text("v2", exact=True).wait_for()
     click("确认模型")
@@ -73,11 +97,18 @@ def check(page, out, url):
     assert info.value.path().read_text().startswith("# 我的模型")
     assert page.evaluate("document.body.scrollWidth <= innerWidth")
     click("返回列表")
-    page.locator("button.record").first.click()
+    click("审计记录")
+    page.get_by_label("搜索软件包").fill("model")
+    page.locator("button.job-row").click()
     assert "我的模型" in box.input_value()
     page.on("dialog", lambda dialog: dialog.accept())
     click("删除任务")
-    page.get_by_text("暂无记录").wait_for()
+    page.get_by_text("没有匹配的记录").wait_for()
+    page.get_by_label("搜索软件包").fill("")
+    page.get_by_label("筛选任务状态").select_option("draft")
+    page.get_by_text("没有匹配的记录").wait_for()
+    page.get_by_label("筛选任务状态").select_option("all")
+    page.locator(".job-row").wait_for()
     assert not errors, errors
 
 

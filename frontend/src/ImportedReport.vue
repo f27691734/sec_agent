@@ -104,7 +104,7 @@ const confirmed = item => item.review_status === 'confirmed'
         <span><strong>{{ item.title }}</strong>
           <code>{{ item.evidence[0].file }}:{{ item.evidence[0].line }}</code>
         </span>
-        <span v-if="item.verdict !== 'rejected'" :class="['decision', {confirmed:confirmed(item)}]">
+        <span v-if="jobId !== 'example' && item.verdict !== 'rejected'" :class="['decision', {confirmed:confirmed(item)}]">
           <BadgeCheck v-if="confirmed(item)" :size="16"/>{{ confirmed(item) ? '已确认' : '待确认' }}
         </span>
         <ChevronRight class="chevron" :size="17"/>
@@ -128,7 +128,7 @@ const confirmed = item => item.review_status === 'confirmed'
           <strong>路径与证据</strong>
           <p v-for="(t, i) in item.trace" :key="i">{{ traceKinds[t.kind] }} · {{ t.scope }}　<code>{{ t.file }}:{{ t.line }}</code>　{{ t.description }}</p>
           <p v-for="(e, i) in item.evidence" :key="'e'+i">证据　<code>{{ e.file }}:{{ e.line }}</code>　{{ e.description }}</p>
-          <button v-if="item.verdict !== 'rejected'" :disabled="saving" :class="['button', confirmed(item) ? 'secondary' : 'primary']"
+          <button v-if="jobId !== 'example' && item.verdict !== 'rejected'" :disabled="saving" :class="['button', confirmed(item) ? 'secondary' : 'primary']"
             @click="$emit('confirm', index, !confirmed(item))">
             <component :is="confirmed(item) ? RotateCcw : BadgeCheck" :size="16"/>
             {{ saving ? '保存中…' : confirmed(item) ? '撤销确认' : '确认为问题' }}

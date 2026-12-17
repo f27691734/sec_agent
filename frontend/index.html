@@ -4,7 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#fbfbfa" />
-    <title>Sec Agent · 六阶段审计与威胁建模</title>
+    <title>Sec Agent · 源码审计</title>
+    <script>
+      try {
+        if (localStorage.getItem('sec-agent-appearance') === 'dark') {
+          document.documentElement.dataset.theme = 'dark'
+          document.querySelector('meta[name="theme-color"]').content = '#191918'
+        }
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="app"></div>

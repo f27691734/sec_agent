@@ -123,7 +123,7 @@ def audits():
     with connection() as db, db:
         purge_expired(db)
         rows = db.execute("""
-            SELECT id, name, mode, scan_mode, phase, status, stage, created_at, bytes, found, confirmed,
+            SELECT id, name, mode, scan_mode, phase, status, stage, created_at, bytes, files, lines, found, confirmed,
                    CASE WHEN result_sha IS NOT NULL THEN 'sn0w1e_skill' END AS source
             FROM jobs LEFT JOIN audit_counts ON jobs.id=audit_counts.job_id
             WHERE mode IS NOT NULL ORDER BY created_at DESC, jobs.rowid DESC
