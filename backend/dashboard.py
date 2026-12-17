@@ -89,12 +89,13 @@ def standards_summary(data: bytes) -> tuple[dict, list[str]]:
                     seen.add(key)
                 counts["deviations"] += len(check.deviations)
                 issues.append({"rule": rule, "path": path, "start": row.start, "end": row.end,
+                               "verified": bool(row.agent_id and row.verified_by and row.agent_id != row.verified_by),
                                **check.model_dump()})
             if complete:
                 counts["completed_lines"] += length
             else:
                 incomplete.add(path)
-            if needs_review and (not row.verified_by or row.verified_by == row.agent_id):
+            if needs_review and (not row.agent_id or not row.verified_by or row.verified_by == row.agent_id):
                 gaps.append({"path": path, "reason": f"第 {row.start}–{row.end} 行缺少独立复核"})
     except ValidationError as exc:
         raise ArchiveError(f"standards-results.jsonl 第 {number} 行格式错误。") from exc
@@ -164,6 +165,36 @@ def imported_report(files: dict[str, bytes]) -> dict:
 def md_text(value) -> str:
     # Report fields are untrusted plain text, including filenames and descriptions.
     return re.sub(r"([\\`*_{}\[\]<>!|&~])", r"\\\1", " ".join(str(value).splitlines()))
+
+
+def project_structure(report: dict) -> str:
+    """Summarize only retained planner paths. Never reopen the deleted source tree."""
+    paths = {path for unit in report["units"] for path in unit["paths"]}
+    reviewed = set(report["reviewed"])
+    folders = Counter()
+    covered = Counter()
+    extensions = Counter()
+    for path in sorted(paths):
+        folder, _, name = path.rpartition("/")
+        folders[folder or "."] += 1
+        if path in reviewed:
+            covered[folder or "."] += 1
+        extensions[name.rpartition(".")[2].lower() if "." in name else "无扩展名"] += 1
+    lines = [
+        "根据规范审查的文件清单汇总，仅展示纳入计划的路径，不推断组件依赖和信任边界。",
+        "", f"已审 {len(paths & reviewed)} / {len(paths)} 个文件，共 {len(folders)} 个目录。",
+        "", "## 文件类型", "", "| 扩展名 | 文件数 |", "| --- | ---: |",
+    ]
+    for suffix, count in extensions.most_common(20):
+        lines.append(f"| {md_text(suffix)} | {count} |")
+    if len(extensions) > 20:
+        lines.append(f"| 其他 | {sum(n for _, n in extensions.most_common()[20:])} |")
+    lines.extend(["", "## 目录分布", "", "| 目录 | 计划 | 已审 |", "| --- | ---: | ---: |"])
+    for folder, count in folders.most_common(50):
+        lines.append(f"| {md_text(folder)} | {count} | {covered[folder]} |")
+    if len(folders) > 50:
+        lines.extend(["", "仅列出文件数最多的 50 个目录。"])
+    return "\n".join(lines) + "\n"
 
 
 def imported_markdown(job: dict) -> str:

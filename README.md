@@ -2,6 +2,17 @@
 
 内网 CodeAgent 用户请先看 [Linux 离线部署与验收](deploy/codeagent/README.md)。`AUDIT_RUNTIME=codeagent` 使用独立登录目录和禁用工具的文本桥接，仅支持 `controls` 企业规范审查。上游组件负责文件规划与规范匹配。启动检查、真实模型测试和 Web 验收分别由 `check`、`smoke`、`verify` 完成。
 
+## 查看 sn0w1e_skill 的运行结果
+
+在“最近审计”或“审计记录”点击“导入报告”，选择一次运行的目录（如 `run-1`）、该目录的 ZIP 或多个文件。目录选择只提交当前层的八种约定产物，忽略源码、日志和子目录。必须包含 `findings.json`。导入仅解析已有结果，不依赖模型服务。
+
+- **安全问题**支持按判定、严重等级、置信度、标题、指纹和路径筛选。人工确认与原始静态结论分别记录。
+- **架构分析**显示 `architecture.md` 的目录、表格和原文。文档可下载，超过 256 KiB 时仅提供下载。预览不加载图片和外部链接，也不执行 HTML。
+- **企业规范**读取 `standards-results.jsonl`，支持按 SC-ORG 编号查看偏差、缺失事实和复核记录。页面只能确认报告中记录了不同的复核人，无法验证复核行为本身。
+- **覆盖与原件**显示 `run-metadata.json`、`coverage-ledger.json` 中的运行范围和未决项。可一并导入 `REPORT.md`、`FINDINGS-DETAIL.md`、`NEEDS-VALIDATION.md`。缺少记录会标注覆盖限制。
+
+源码包上传仍走现有规范审查，所选档位仅作为任务元数据。完成后显示根据规划路径统计的项目结构概览，可下载 `project-structure.md`。它不包含外部 Skill 才能提供的业务架构和信任边界分析。
+
 ## 本地 Skill 目录
 
 项目根目录的 `skills/` 留给你管理。可以按 `skills/<名称>/` 放置文件，内部结构由你决定。除占位用的 `.gitkeep`，这里的内容默认不进入 Git 或离线包。服务不读取、修改或执行这些文件。包内固定版本的 Cloudflare 组件与此目录分开存放，现有任务流程保持不变。
@@ -161,6 +172,9 @@ export AUDIT_OPENCODE_BIN=/usr/local/bin/opencode
 | `GET /api/health` | 查看安装与配置状态，实际加载结果见单元回执 |
 | `GET /api/dashboard` | 返回累计文件数、代码行数、发现数、确认数和未记录行数的文件数 |
 | `POST /api/audits?filename=package.zip` | 使用 `application/octet-stream` 上传归档，返回任务 ID |
+| `POST /api/audits/import` | 导入单次运行的 ZIP 或 JSON 文件映射，相同文件内容在保留期内去重 |
+| `GET /api/audits/{id}/architecture` | 返回 Markdown 预览（format、content），缺失返回 404，超限返回 413 |
+| `GET /api/audits/{id}/artifacts/{filename}` | 下载该任务的指定原件，规范审查可下载 project-structure.md |
 | `GET /api/audits` | 查看最近的审计任务 |
 | `GET /api/audits/{id}` | 查询进度与结构化结果 |
 | `PUT /api/audits/{id}/findings/{index}/confirmation` | 按最终报告中从 0 开始的原始索引保存人工决定，传入 `{"confirmed":true}` 或 `{"confirmed":false}`，重复提交不重复计数 |

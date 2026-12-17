@@ -5,7 +5,7 @@ import json
 import re
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter, field_validator, model_validator
 
 from .skill import Control, Text
 
@@ -135,6 +135,13 @@ class Severity(ReportObject):
     impact: Rating
     overall_severity: Level
 
+    @model_validator(mode="after")
+    def impact_cap(self):
+        levels = ("informational", "low", "medium", "high", "critical")
+        if levels.index(self.overall_severity) > levels.index(self.impact.score):
+            raise ValueError("等级超过影响上限")
+        return self
+
 
 class Finding(ReportObject):
     fingerprint: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$")
@@ -142,6 +149,17 @@ class Finding(ReportObject):
     description: Prose
     trace: list[Trace] = Field(min_length=1)
     evidence: list[Evidence] = Field(min_length=1)
+
+    @field_validator("trace")
+    @classmethod
+    def trace_order(cls, items):
+        kinds = [item.kind for item in items]
+        if len(items) == 1:
+            if kinds[0] == "propagation":
+                raise ValueError("单条路径应为入口或终点")
+        elif kinds != ["entrypoint", *(["propagation"] * (len(items) - 2)), "sink"]:
+            raise ValueError("路径顺序无效")
+        return items
 
     @field_validator("trace", "evidence", "conditions", "blockers", check_fields=False)
     @classmethod

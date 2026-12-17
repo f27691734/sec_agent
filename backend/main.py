@@ -461,6 +461,31 @@ def download(job_id: UUID, format: str = Query("md", pattern="^(md|json|zip)$"))
     )
 
 
+@app.get("/api/audits/{job_id}/architecture")
+def architecture(job_id: UUID):
+    """Read an existing run without consulting the upload or a server path supplied by the client."""
+    job = get_job(str(job_id))
+    report = job["report"] or {}
+    if report.get("source") == "sn0w1e_skill":
+        with connection() as db:
+            row = db.execute(
+                "SELECT substr(content,1,?) AS preview, length(content) AS size FROM report_files "
+                "WHERE job_id=? AND filename='architecture.md'", (256 * 1024, job["id"])
+            ).fetchone()
+        if row and row["size"] > 256 * 1024:
+            raise HTTPException(413, "架构文档超过 256 KiB，请下载原件查看。")
+        content = row["preview"].decode("utf-8-sig") if row and row["preview"] else ""
+    elif report.get("units") and not report.get("artifacts") and report.get("is_final"):
+        content = dashboard.project_structure(report)
+    else:
+        content = report.get("artifacts", {}).get("architecture.md", "")
+    if not content.strip():
+        raise HTTPException(404, "这次审计没有可预览的 architecture.md。")
+    if len(content.encode()) > 256 * 1024:
+        raise HTTPException(413, "架构文档超过 256 KiB，请下载原件查看。")
+    return {"format": "markdown", "content": content}
+
+
 @app.get("/api/audits/{job_id}/artifacts/{filename}")
 def artifact(job_id: UUID, filename: str):
     report = get_job(str(job_id))["report"]
@@ -475,6 +500,12 @@ def artifact(job_id: UUID, filename: str):
         types = {".json": "application/json", ".jsonl": "application/x-ndjson", ".md": "text/markdown"}
         return Response(row["content"], media_type=types[Path(filename).suffix], headers={
             "Content-Disposition": f'attachment; filename="{filename}"', "X-Content-Type-Options": "nosniff",
+        })
+    if (filename == "project-structure.md" and report and report.get("units")
+            and not report.get("artifacts") and report.get("is_final")):
+        return PlainTextResponse(dashboard.project_structure(report), headers={
+            "Content-Disposition": 'attachment; filename="project-structure.md"',
+            "X-Content-Type-Options": "nosniff",
         })
     if review.RUNTIME == "codeagent":
         raise HTTPException(404, "文本模式通过报告接口提供 Markdown 和 JSON。")

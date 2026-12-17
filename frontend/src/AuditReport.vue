@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
+import Architecture from './Architecture.vue'
 import ImportedReport from './ImportedReport.vue'
 import {
   Activity, ArrowDownToLine, ArrowLeft, BadgeCheck, Check, ChevronRight, CircleAlert, FileArchive,
@@ -70,6 +71,7 @@ function toggleFilter(key) {
     <ImportedReport v-if="imported" :report="report" :job-id="current.id" :saving="saving" :error="error"
       @confirm="(index, value) => $emit('confirm', index, value)"/>
     <template v-else-if="report">
+    <Architecture v-if="report.artifacts?.['architecture.md']" :job-id="current.id"/>
     <section v-if="current.report.artifacts" class="panel coverage">
       <h2>Six-phase Audit</h2>
       <p>运行状态 {{ current.report.run_status }} · 执行验证按审计范围跳过，候选结果待人工确认。</p>
@@ -129,6 +131,8 @@ function toggleFilter(key) {
           </Transition>
         </div>
       </section>
+    <Architecture v-if="canConfirm && !report.artifacts && report.units?.length && report.is_final"
+      :job-id="current.id" structure/>
     <section v-if="report.reviewed" class="panel coverage">
       <div class="panel-heading">
         <div><h2>审计覆盖范围</h2><p>{{ current.report.reviewed.length }} / {{ current.report.planned_files }} 个规划文件已审查<span v-if="current.report.reviewed_lines != null"> · {{ current.report.reviewed_lines.toLocaleString() }} 行代码</span></p></div>

@@ -292,7 +292,7 @@ onUnmounted(() => {
   <main class="container">
     <p v-if="serviceError" role="alert" class="notice"><CircleAlert :size="16"/>{{ serviceError }}</p>
     <Transition name="page" mode="out-in">
-      <AuditReport v-if="page === 'report' && current" key="report" :current="current"
+      <AuditReport v-if="page === 'report' && current" :key="current.id" :current="current"
         :scan-mode-label="scanModes[current.scan_mode]?.label"
         :labels="labels" :saving="saving" :error="error" @back="navigate(previous)" @confirm="confirm"/>
       <div v-else :key="page">
@@ -426,7 +426,7 @@ onUnmounted(() => {
         <p v-if="serviceError || health?.reason">{{ serviceError || health.reason }}</p>
         <p>选择或拖入源码包，选择扫描模式后点击“开始审计”。所选模式会显示在审计记录和报告页。当前所有任务都执行规范审查，源码片段会发给已配置的模型。</p>
         <p>审计在后台运行。可从审计记录打开报告，确认问题或下载 JSON、Markdown。</p>
-        <p>已有 sn0w1e_skill 结果可直接点击“导入报告”。导入无需模型服务，可在详情页下载原始文件。</p>
+        <p>已有 sn0w1e_skill 结果可直接点击“导入报告”。可选单次运行目录、ZIP 或多份报告文件。导入无需模型服务，带上 architecture.md 即可在结果页阅读架构分析。</p>
         <div class="dialog-links">
           <a class="small-link" href="https://github.com/cloudflare/security-audit-skill" target="_blank" rel="noopener noreferrer"><Github :size="16"/> Cloudflare 审计技能</a>
           <a v-if="offlinePackage" class="small-link" :href="offlinePackage" download><ArrowDownToLine :size="16"/> 下载 CodeAgent 离线包</a>

@@ -133,6 +133,11 @@ class AuditTests(unittest.TestCase):
             self.assertEqual(status["status"], "completed", status)
             self.assertTrue(status["report"]["is_final"])
             self.assertEqual(status["report"]["pending_units"], 0)
+            overview = client.get(url + "/architecture").json()["content"]
+            self.assertIn("| project | 1 | 1 |", overview)
+            self.assertIn("| py | 1 |", overview)
+            self.assertNotIn("hello", overview)
+            self.assertEqual(client.get(url + "/artifacts/project-structure.md").text, overview)
             self.assertEqual(status["report"]["findings"][0]["line"], 2)
             self.assertEqual(status["report"]["findings"][0]["review_status"], "pending_manual_review")
             self.assertEqual(runtime.return_value.check.call_count, 1)
