@@ -7,6 +7,7 @@ import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
+from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -41,9 +42,12 @@ async def lifespan(app: FastAPI):
                 id TEXT PRIMARY KEY, name TEXT NOT NULL, bytes INTEGER NOT NULL DEFAULT 0,
                 sha256 TEXT, status TEXT NOT NULL, stage TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-                report TEXT, error TEXT
+                report TEXT, error TEXT, scan_mode TEXT
             )
         """)
+        # Older jobs have no recorded selection. Keep it distinct from the new upload default.
+        if "scan_mode" not in {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}:
+            db.execute("ALTER TABLE jobs ADD COLUMN scan_mode TEXT")
         dashboard.initialize(db)
         db.execute(
             "UPDATE jobs SET status='failed', stage='任务中断', error=? "
@@ -153,7 +157,7 @@ def audits():
             (f"-{RETENTION_DAYS} days",),
         )
         rows = db.execute(
-            "SELECT id, name, bytes, status, stage, created_at, error, files, lines, found, confirmed "
+            "SELECT id, name, bytes, scan_mode, status, stage, created_at, error, files, lines, found, confirmed "
             "FROM jobs LEFT JOIN audit_counts ON jobs.id=audit_counts.job_id "
             "WHERE status != 'uploading' ORDER BY created_at DESC LIMIT 30"
         ).fetchall()
@@ -161,7 +165,15 @@ def audits():
 
 
 @app.post("/api/audits", status_code=202)
-async def upload(request: Request, filename: str = Query(min_length=1, max_length=200)):
+async def upload(
+    request: Request,
+    filename: str = Query(min_length=1, max_length=200),
+    scan_mode: Literal["deep", "standard", "quick", "threat"] = Query(
+        "standard", description="用户选择的扫描模式，当前仅记录在任务中。"
+    ),
+):
+    if len(request.query_params.getlist("scan_mode")) > 1:
+        raise HTTPException(422, "每次上传只能选择一种扫描模式。")
     if reason := review.unavailable():
         raise HTTPException(503, reason)
     name = filename.replace("\\", "/").rsplit("/", 1)[-1]
@@ -183,8 +195,8 @@ async def upload(request: Request, filename: str = Query(min_length=1, max_lengt
         if active >= MAX_ACTIVE:
             raise HTTPException(429, "审计队列已满，请稍后再试。")
         db.execute(
-            "INSERT INTO jobs(id, name, status, stage) VALUES (?, ?, 'uploading', '接收软件包')",
-            (job_id, name),
+            "INSERT INTO jobs(id, name, scan_mode, status, stage) VALUES (?, ?, ?, 'uploading', '接收软件包')",
+            (job_id, name, scan_mode),
         )
     size = 0
     digest = hashlib.sha256()

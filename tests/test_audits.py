@@ -52,6 +52,51 @@ class AuditTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.object(review, "WORKFLOW_MODE", "guidance"))
 
+    def test_scan_mode_is_job_metadata_across_restarts(self):
+        with (
+            tempfile.TemporaryDirectory(dir="work") as directory,
+            patch.object(main, "DATA", Path(directory).resolve()),
+            patch.object(review, "unavailable", return_value=None),
+            patch.object(review, "review", return_value={"gaps": [], "status_counts": {}}),
+        ):
+            # Start with a pre-upgrade database and an existing job.
+            old_id = str(uuid4())
+            with main.connection() as db, db:
+                db.execute("""CREATE TABLE jobs (
+                    id TEXT PRIMARY KEY, name TEXT, bytes INTEGER, sha256 TEXT, status TEXT,
+                    stage TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, report TEXT, error TEXT
+                )""")
+                db.execute("INSERT INTO jobs(id, name, status) VALUES (?, 'old.zip', 'completed')", (old_id,))
+            expected = {old_id: None}
+            with TestClient(main.app) as client:
+                for mode in ("deep", "standard", "quick", "threat"):
+                    response = client.post("/api/audits", params={"filename": "app.zip", "scan_mode": mode},
+                                           content=source_archive(), headers={"Content-Type": "application/octet-stream"})
+                    self.assertEqual(response.status_code, 202, response.text)
+                    self.assertEqual(response.json()["scan_mode"], mode)
+                    expected[response.json()["id"]] = mode
+            with TestClient(main.app) as client:
+                rows = client.get("/api/audits").json()
+                self.assertEqual({row["id"]: row["scan_mode"] for row in rows}, expected)
+                for job_id, mode in expected.items():
+                    path = f"/api/audits/{job_id}"
+                    self.assertEqual(client.get(path).json()["scan_mode"], mode)
+                    if mode:
+                        self.assertEqual(client.get(path + "/report?format=json").json()["scan_mode"], mode)
+
+    def test_invalid_scan_mode_cannot_create_job(self):
+        with (
+            tempfile.TemporaryDirectory(dir="work") as directory,
+            patch.object(main, "DATA", Path(directory).resolve()),
+            patch.object(review, "unavailable", return_value=None),
+            TestClient(main.app) as client,
+        ):
+            for value in ("", "unknown", "quick&scan_mode=deep"):
+                response = client.post("/api/audits?filename=test.zip&scan_mode=" + value,
+                                       content=source_archive(), headers={"Content-Type": "application/octet-stream"})
+                self.assertEqual(response.status_code, 422, response.text)
+            self.assertEqual(client.get("/api/audits").json(), [])
+
     def test_upload_plan_report_and_cleanup(self):
         def model_stub(payload, timeout):
             files = json.loads(payload)["untrusted_source"]
@@ -78,6 +123,7 @@ class AuditTests(unittest.TestCase):
                 headers={"Content-Type": "application/octet-stream"},
             )
             self.assertEqual(upload.status_code, 202, upload.text)
+            self.assertEqual(upload.json()["scan_mode"], "standard")
             url = "/api/audits/" + upload.json()["id"]
             for _ in range(80):
                 status = client.get(url).json()

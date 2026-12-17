@@ -134,6 +134,27 @@ main {padding:39px 0 64px}
 .upload-body h2 {font-size:20px}
 .upload-body p {font-size:13px;color:var(--muted);margin-top:6px}
 .selected-file {text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.scan-modes {
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;
+  margin:20px auto 9px;padding:4px;width:min(100%,474px);min-inline-size:0;
+  border:1px solid var(--line);border-radius:12px;background:var(--subtle);
+}
+.scan-modes label {position:relative}
+.scan-modes input {position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.scan-modes span {
+  display:flex;align-items:center;justify-content:center;gap:7px;min-height:36px;
+  border-radius:8px;font-size:13px;color:var(--soft);white-space:nowrap;
+  transition:color .16s,background-color .16s,box-shadow .16s;
+}
+.scan-modes input:enabled:hover + span {background:var(--hover);color:var(--accent)}
+.scan-modes input:checked + span,.scan-modes input:checked:hover + span {
+  background:var(--panel);color:var(--accent);font-weight:600;
+  box-shadow:0 0 0 1px var(--line),0 1px 4px #00000010;
+}
+.scan-modes input:focus-visible + span {outline:2px solid var(--accent);outline-offset:1px}
+.scan-modes:disabled {opacity:.65}
+.scan-modes input:disabled {cursor:wait}
+#scan-mode-note {font-size:12px}
 .upload-actions {justify-content:center;gap:12px;margin-top:21px}
 .upload-actions .button {min-height:42px;padding-inline:21px}
 .upload-actions .primary:hover svg:not(.spinning) {transform:translateY(-2px)}
@@ -299,6 +320,8 @@ dialog::backdrop {background:#201f1b45;backdrop-filter:blur(2px)}
   .papers {width:76px;height:56px}
   .upload-body {min-height:104px}
   .upload-body p {font-size:12px}
+  .scan-modes {margin-top:16px}
+  .scan-modes span {font-size:12px;gap:4px}
   .upload-actions {margin-top:18px;gap:10px}
   .upload-actions .button {padding-inline:14px;font-size:13px;min-height:40px;gap:7px}
   .job-grid {grid-template-columns:1.1fr 1.3fr .8fr .8fr}
@@ -313,6 +336,9 @@ dialog::backdrop {background:#201f1b45;backdrop-filter:blur(2px)}
   .empty {font-size:12px;min-height:144px}
   .updated {font-size:11px}
   .toast {font-size:12px}
+}
+@media(max-width:430px) {
+  .scan-modes span {flex-direction:column;min-height:54px}
 }
 @media(max-width:375px) {
   .container {width:calc(100% - 26px)}

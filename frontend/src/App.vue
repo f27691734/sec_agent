@@ -2,13 +2,20 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   ArrowDownToLine, ArrowRight, ArrowUpRight, Check, ChevronRight, CircleAlert, CircleHelp,
-  FileArchive, Github, Inbox, LoaderCircle, Moon, Plus, Search, Sun, Upload, X,
+  FileArchive, Github, Inbox, Layers, ListChecks, LoaderCircle, Moon, Plus, Radar, Search, Sun, Upload, X, Zap,
 } from 'lucide-vue-next'
 import AuditReport from './AuditReport.vue'
 import Overview from './Overview.vue'
 
 const MAX_SIZE = 1024 * 1024 * 1024
 const offlinePackage = import.meta.env.VITE_CODEAGENT_BUNDLE
+const scanModes = {
+  deep: { label: '深度审计', icon: Layers },
+  standard: { label: '标准审计', icon: ListChecks },
+  quick: { label: '快速审计', icon: Zap },
+  threat: { label: '威胁分析', icon: Radar },
+}
+const scanMode = ref('standard')
 const fileInput = ref()
 const selectedFile = ref(null)
 const dragging = ref(false)
@@ -151,13 +158,15 @@ async function submit() {
   submitting.value = true
   error.value = ''
   try {
-    const job = await request('/api/audits?filename=' + encodeURIComponent(selectedFile.value.name), {
+    const params = new URLSearchParams({ filename: selectedFile.value.name, scan_mode: scanMode.value })
+    const job = await request('/api/audits?' + params.toString(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/octet-stream' },
       body: selectedFile.value,
     })
     show(job)
     selectedFile.value = null
+    scanMode.value = 'standard'
     await refresh()
   } catch (cause) {
     error.value = cause.message
@@ -274,6 +283,7 @@ onUnmounted(() => {
     <p v-if="serviceError" role="alert" class="notice"><CircleAlert :size="16"/>{{ serviceError }}</p>
     <Transition name="page" mode="out-in">
       <AuditReport v-if="page === 'report' && current" key="report" :current="current"
+        :scan-mode-label="scanModes[current.scan_mode]?.label"
         :labels="labels" :saving="saving" :error="error" @back="navigate(previous)" @confirm="confirm"/>
       <div v-else :key="page">
         <template v-if="dashboard">
@@ -301,23 +311,30 @@ onUnmounted(() => {
                 <div v-if="!selectedFile" key="choose">
                   <h2>{{ dragging ? '松开以选择源码包' : '将源码包拖到这里' }}</h2>
                   <p>支持 ZIP、TAR、TAR.GZ、TGZ 格式，最大 {{ limit }}</p>
-                  <div class="row upload-actions">
-                    <button class="button primary" @click="fileInput.click()"><Upload :size="16"/>上传源码包</button>
-                    <button class="button secondary" @click="show(example)">示例报告<ArrowUpRight :size="16"/></button>
-                  </div>
                 </div>
                 <div v-else key="selected">
                   <h2 class="selected-file" :title="selectedFile.name">{{ dragging ? '松开以替换源码包' : selectedFile.name }}</h2>
                   <p>{{ size(selectedFile.size) }} · 源码片段将发送至配置的模型服务</p>
-                  <div class="row upload-actions">
-                    <button class="button primary" :disabled="submitting || !health?.ready || !!serviceError" @click="submit">
-                      <LoaderCircle v-if="submitting" class="spinning" :size="17"/>{{ submitting ? '正在上传…' : '开始审计' }}
-                      <ArrowRight v-if="!submitting" :size="17"/>
-                    </button>
-                    <button class="button secondary" :disabled="submitting" @click="pick(null)"><X :size="17"/>移除文件</button>
-                  </div>
                 </div>
               </Transition>
+              <fieldset class="scan-modes" aria-label="扫描模式" aria-describedby="scan-mode-note" :disabled="submitting">
+                <label v-for="(mode, key) in scanModes" :key="key">
+                  <input v-model="scanMode" type="radio" name="scan_mode" :value="key"/>
+                  <span><component :is="mode.icon" :size="16" aria-hidden="true"/>{{ mode.label }}</span>
+                </label>
+              </fieldset>
+              <p id="scan-mode-note">所选模式会随任务保存，当前均执行规范审查。</p>
+              <div v-if="!selectedFile" class="row upload-actions">
+                <button class="button primary" @click="fileInput.click()"><Upload :size="16"/>上传源码包</button>
+                <button class="button secondary" @click="show(example)">示例报告<ArrowUpRight :size="16"/></button>
+              </div>
+              <div v-else class="row upload-actions">
+                <button class="button primary" :disabled="submitting || !health?.ready || !!serviceError" @click="submit">
+                  <LoaderCircle v-if="submitting" class="spinning" :size="17"/>{{ submitting ? '正在上传…' : '开始审计' }}
+                  <ArrowRight v-if="!submitting" :size="17"/>
+                </button>
+                <button class="button secondary" :disabled="submitting" @click="pick(null)"><X :size="17"/>移除文件</button>
+              </div>
             </div>
           </section>
           <p class="notice" v-if="selectedFile && health?.reason" role="alert"><CircleAlert :size="16"/>{{ health.reason }}</p>
@@ -355,7 +372,10 @@ onUnmounted(() => {
               </template>
             </div>
             <button v-for="job in recent" :key="job.id" class="job-row job-grid" @click="openJob(job)">
-              <span class="row job-name"><FileArchive :size="19"/><span><strong :title="job.name">{{ job.name }}</strong><small>{{ size(job.bytes) }}</small></span></span>
+              <span class="row job-name"><FileArchive :size="19"/><span>
+                <strong :title="job.name">{{ job.name }}</strong>
+                <small>{{ size(job.bytes) }}<template v-if="scanModes[job.scan_mode]"> · {{ scanModes[job.scan_mode].label }}</template></small>
+              </span></span>
               <span><span :class="['badge', job.status]">{{ labels[job.status] }}</span></span>
               <span data-title="文件">{{ job.files?.toLocaleString() ?? '—' }}</span>
               <span data-title="行数">{{ job.lines?.toLocaleString() ?? '—' }}</span>
@@ -385,7 +405,7 @@ onUnmounted(() => {
       <template v-else>
         <p class="engine-detail">{{ serviceLabel }}</p>
         <p v-if="serviceError || health?.reason">{{ serviceError || health.reason }}</p>
-        <p>选择或拖入源码包，确认文件后点击“开始审计”。服务会解包、划分文件、核对规范并校验引用。源码片段会发给已配置的模型。</p>
+        <p>选择或拖入源码包，选择扫描模式后点击“开始审计”。所选模式会显示在审计记录和报告页。当前所有任务都执行规范审查，源码片段会发给已配置的模型。</p>
         <p>审计在后台运行。可从审计记录打开报告，确认问题或下载 JSON、Markdown。</p>
         <div class="dialog-links">
           <a class="small-link" href="https://github.com/cloudflare/security-audit-skill" target="_blank" rel="noopener noreferrer"><Github :size="16"/> Cloudflare 审计技能</a>

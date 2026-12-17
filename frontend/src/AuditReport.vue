@@ -5,7 +5,7 @@ import {
   RotateCcw,
 } from 'lucide-vue-next'
 
-const props = defineProps({ current: Object, labels: Object, saving: Boolean, error: String })
+const props = defineProps({ current: Object, labels: Object, scanModeLabel: String, saving: Boolean, error: String })
 defineEmits(['back','confirm'])
 const filter = ref('all')
 const expanded = ref(null)
@@ -49,6 +49,7 @@ function toggleFilter(key) {
         <p class="row report-name"><FileArchive :size="16"/> {{ current.name }}
           <span class="badge" :class="current.status">{{ current.id === 'example' ? '示例数据' : labels[current.status] }}</span>
         </p>
+        <p v-if="scanModeLabel">所选模式 · {{ scanModeLabel }}<template v-if="report?.method">　实际执行 · {{ report.method }}</template></p>
       </div>
       <div v-if="report && current.id !== 'example'" class="row downloads">
         <a class="button secondary" :href="'/api/audits/' + current.id + '/report?format=json'"><ArrowDownToLine :size="16"/> JSON</a>
