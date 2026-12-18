@@ -4,7 +4,7 @@
 
 ## Windows 直接启动、打包和推送
 
-在 Windows x64 使用标准版 Python 3.13 和 Node.js x64 22.12+（含 npm），无需 WSL、Docker Desktop 或手工安装 Python 和 npm 依赖。进入项目根目录后按需选一条命令，三个脚本都能双击运行。
+在 Windows x64 使用标准版 Python 3.13 和 Node.js x64 22.12+（含 npm），无需 WSL、Docker Desktop 或手工安装 Python 和 npm 依赖。进入项目根目录后按需选一条命令，脚本都能双击运行。
 
 | 在 CMD 中执行 | 用途 |
 | --- | --- |
@@ -12,8 +12,9 @@
 | `pack.bat` | 生成 `work\releases\sec-agent-codeagent-版本.tar.gz` 和 SHA-256 校验文件 |
 | `push.bat` | 重新打包，通过 SSH 上传到 Linux 服务器，检查、备份、升级和验证服务 |
 | `push.bat --upload-only` | 重新打包并上传到服务器的 `releases/`，不重启服务 |
+| `push-frontend.bat` | 只构建并更新已部署服务的前端，保持 Web 和 CodeAgent 容器运行 |
 
-首次推送按提示填写主机、用户名和部署父目录。非默认端口等设置见 [Windows 操作说明](deploy/WINDOWS.md)。SSH 密码直接在终端输入。离线依赖和校验清单在 [deploy/offline](deploy/offline/)。三个命令不包含本机数据库、SSH 设置和自定义 Skill。
+首次推送按提示填写主机、用户名和部署父目录。非默认端口等设置见 [Windows 操作说明](deploy/WINDOWS.md)。SSH 密码直接在终端输入。离线依赖和校验清单在 [deploy/offline](deploy/offline/)。上传包不包含本机数据库、SSH 设置和自定义 Skill。
 
 ## Linux 本地启动
 

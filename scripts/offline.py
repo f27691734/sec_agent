@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import os
 import platform
@@ -31,8 +32,9 @@ def sha256(path: Path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def dependencies():
+def dependencies(prefix=""):
     hashes = json.loads((OFFLINE / "sha256.json").read_bytes())
+    hashes = {name: digest for name, digest in hashes.items() if name.startswith(prefix)}
     for name, digest in hashes.items():
         path = OFFLINE / name
         if not path.is_file() or sha256(path) != digest:
@@ -129,6 +131,22 @@ def linux_permissions(info):
     return info
 
 
+def frontend_archive():
+    """Build only the static site. No server code, wheels or local settings."""
+    stream = io.BytesIO()
+    with tempfile.TemporaryDirectory(dir=WORK) as temp:
+        dist = build_frontend(Path(temp), dependencies("npm/"))
+        with tarfile.open(fileobj=stream, mode="w:gz") as tar:
+            for path in sorted(dist.rglob("*")):
+                if path.is_dir():
+                    continue
+                name = path.relative_to(dist).as_posix()
+                if path.is_symlink() or not re.fullmatch(r"index\.html|assets/[A-Za-z0-9_-][A-Za-z0-9._-]*", name):
+                    raise ValueError(f"不支持的前端构建文件：{name}")
+                tar.add(path, arcname=name, recursive=False, filter=linux_permissions)
+    return stream.getvalue()
+
+
 def pack():
     revision = version()
     releases = WORK / "releases"
@@ -218,25 +236,35 @@ def settings():
     return config
 
 
-def push(upload_only: bool):
+def push(upload_only: bool, frontend_only: bool = False):
     ssh = shutil.which("ssh.exe" if os.name == "nt" else "ssh")
     if not ssh:
         raise ValueError("请在 Windows 的“可选功能”中安装 OpenSSH 客户端。")
     config = settings()
-    if not upload_only and config["bind"] == "0.0.0.0":
-        print("注意：服务没有内置登录，请确认防火墙仅允许可信内网访问。")
-    archive, checksum = pack()
-    remote = (DEPLOY / "receive.sh").read_text(encoding="utf-8")
     target = config["user"] + "@" + config["host"]
-    action = "upload" if upload_only else "deploy"
-    command = shlex.join(["bash", "-c", remote, "sec-agent", config["remote_dir"], archive.name, checksum,
-                          action, config["image"], config["instance"], str(config["web_port"]), config["bind"],
-                          config["codeagent"], config["login_dir"]])
+    if frontend_only:
+        remote = (DEPLOY / "receive-frontend.sh").read_text(encoding="utf-8")
+        payload = frontend_archive()
+        params = [config["instance"], hashlib.sha256(payload).hexdigest()]
+        print(f"仅更新前端静态文件（{len(payload):,} 字节），保留运行中的容器。", flush=True)
+    else:
+        if not upload_only and config["bind"] == "0.0.0.0":
+            print("注意：服务没有内置登录，请确认防火墙仅允许可信内网访问。")
+        archive, checksum = pack()
+        payload = archive.read_bytes()
+        remote = (DEPLOY / "receive.sh").read_text(encoding="utf-8")
+        action = "upload" if upload_only else "deploy"
+        params = [archive.name, checksum, action, config["image"], config["instance"], str(config["web_port"]),
+                  config["bind"], config["codeagent"], config["login_dir"]]
+    command = shlex.join(["bash", "-c", remote, "sec-agent", config["remote_dir"], *params])
     print(f"正在通过 SSH 发送到 {target}，如有提示请在终端输入密码。", flush=True)
     # One SSH connection. Only bundle bytes travel on stdin. OpenSSH handles
     # host key verification, keys, and interactive passwords on the console.
     subprocess.run([ssh, "-T", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=20",
-                    "-p", str(config["ssh_port"]), target, command], input=archive.read_bytes(), check=True)
+                    "-p", str(config["ssh_port"]), target, command], input=payload, check=True)
+    if frontend_only:
+        print("前端已更新并通过校验，请在原页面按 Ctrl+F5 刷新。")
+        return
     if not upload_only:
         port = config["web_port"]
         if config["bind"] == "127.0.0.1":
@@ -251,7 +279,9 @@ def main():
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("pack", help="生成 Linux amd64 离线包")
     actions.add_parser("local", help="启动本机服务").add_argument("--port", type=int, default=8765)
-    actions.add_parser("push", help="打包并通过 SSH 部署").add_argument("--upload-only", action="store_true")
+    options = actions.add_parser("push", help="打包并通过 SSH 部署").add_mutually_exclusive_group()
+    options.add_argument("--upload-only", action="store_true")
+    options.add_argument("--frontend-only", action="store_true", help="仅更新运行中的 Web 前端，不重启容器")
     args = parser.parse_args()
     WORK.mkdir(exist_ok=True)
     if args.action == "pack":
@@ -259,7 +289,7 @@ def main():
     elif args.action == "local":
         local(args.port)
     else:
-        push(args.upload_only)
+        push(args.upload_only, args.frontend_only)
 
 
 if __name__ == "__main__":

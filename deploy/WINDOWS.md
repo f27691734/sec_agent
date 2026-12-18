@@ -4,7 +4,7 @@
 
 ## 在本机启动
 
-用 CMD 进入项目根目录。此目录直接包含 `frontend`、`backend`、`deploy` 和三个 BAT 文件。如果使用 Git 克隆，先用 `git pull --ff-only` 更新。下载 ZIP 时，请解压完整目录，包括 `deploy/offline`。
+用 CMD 进入项目根目录。此目录直接包含 `frontend`、`backend`、`deploy` 和 BAT 文件。如果使用 Git 克隆，先用 `git pull --ff-only` 更新。下载 ZIP 时，请解压完整目录，包括 `deploy/offline`。
 
 ```bat
 cd /d D:\secagent
@@ -56,6 +56,21 @@ push.bat
 - 服务默认只绑定服务器回环地址。在 Windows 另开一个 CMD，执行推送成功时打印的 SSH 隧道命令，例如 `ssh -p 22 -N -L 8089:127.0.0.1:8089 root@服务器IP`。保持窗口打开，访问 http://127.0.0.1:8089 。如本地 8089 被占用，可将命令中的第一个 8089 改为 18089 并访问本地 18089。
 - 如需内网直连，可把 `bind` 改为 `0.0.0.0` 后重新推送。服务无内置登录，请通过防火墙或认证代理限制访问，不要暴露到公网。
 
+## 只更新前端
+
+适用于已通过 `run.sh` 部署且 Web 容器正在运行的实例。先把最新界面代码合入本机的 `frontend` 目录，再从 Windows CMD 执行。
+
+```bat
+cd /d D:\secagent
+push-frontend.bat
+```
+
+这等同于 `push.bat --frontend-only`，复用 `deploy.local.json` 和原版 `push.bat` 的 SSH 登录方式。若手动合并部署脚本，只需新增 `push-frontend.bat`、`deploy\codeagent\receive-frontend.sh`，并合入 `scripts\offline.py` 的改动。保留本机的 `push.bat` 和连接配置。接收脚本随 SSH 命令发送，无需手动复制到服务器。
+
+脚本离线构建本地 Vue 代码，仅上传首页和静态资源。服务器核对实例、挂载路径和包校验值，与全量部署共用部署锁。脚本先安装新资源，随后切换首页、同步 `SHA256SUMS`，再通过容器内的 HTTP 服务校验页面和资源。校验失败时恢复原首页和校验清单。旧资源留给已打开的页面使用，直到下次全量部署。
+
+更新期间 Web 和 CLI 容器继续运行，任务数据、登录目录和服务端代码保持原样。成功后按 Ctrl+F5 刷新页面。若改动依赖新版后端接口，请等运行中的任务结束后再用 `push.bat` 全量升级。
+
 ## 验证 CodeAgent
 
 原有配置文件缺少上述两个新字段时采用默认值。使用带 CodeAgent CLI 和 Node.js 22+ 的内网镜像。普通 Python 镜像仅适用于单独的 Web 服务。若现有安装位于 `/data_disk/w00918904/sec_agent/sec-agent-codeagent`，将 `remote_dir` 保持为 `/data_disk/w00918904/sec_agent`，登录目录默认取同级的 `login/.cac`。
@@ -77,6 +92,7 @@ python -X utf8 scripts\offline.py local
 python -X utf8 scripts\offline.py pack
 python -X utf8 scripts\offline.py push
 python -X utf8 scripts\offline.py push --upload-only
+python -X utf8 scripts\offline.py push --frontend-only
 ```
 
-PowerShell 中可用 `.\local.bat`、`.\pack.bat` 和 `.\push.bat`。批处理文件默认在结束时暂停以便双击查看输出，自动化环境可设置 `SEC_AGENT_NO_PAUSE=1`。
+PowerShell 中可用 `.\local.bat`、`.\pack.bat`、`.\push.bat` 和 `.\push-frontend.bat`。批处理文件默认在结束时暂停以便双击查看输出，自动化环境可设置 `SEC_AGENT_NO_PAUSE=1`。
