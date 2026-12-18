@@ -39,14 +39,12 @@ class CodeAgent:
 
     def request(self, method, path, data=None, timeout=3):
         body = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode() if data else None
-        if body and len(body) > 128000:
-            raise ReviewError("CodeAgent · body_limit")
         conn = self.connection(self.host, self.port, timeout=timeout)
         try:
             conn.request(method, path, body, {"Content-Type": "application/json",
                                              "Authorization": "Bearer " + self.key})
             response = conn.getresponse()
-            content = json.loads(response.read(128001 + 1024 * 1024))
+            content = json.loads(response.read())
             if not isinstance(content, dict):
                 raise ValueError
             if response.status != 200 and not (path.startswith("/cancel/") and response.status == 202):
@@ -66,18 +64,19 @@ class CodeAgent:
             raise ReviewError("CodeAgent 桥接协议不兼容。")
         return info
 
-    def check(self, payload, timeout):
+    def check(self, payload, timeout=None):
         self.calls = []
-        if timeout < 1:
-            raise ReviewError("CodeAgent · deadline")
-        seconds = min(int(timeout), 600)
         attempt = uuid4().hex
-        body = {"attempt": attempt, "payload": json.loads(payload), "timeout": seconds}
+        body = {"attempt": attempt, "payload": json.loads(payload)}
+        if timeout is not None:
+            if timeout < 1:
+                raise ReviewError("CodeAgent · deadline")
+            body["timeout"] = int(timeout)
         data = {}
         if self.tracker:
             self.tracker.begin(attempt, self.request)
         try:
-            data = self.request("POST", "/invoke", body, seconds + 10)
+            data = self.request("POST", "/invoke", body, timeout=None)
         except ReviewError as exc:
             if "bridge_unavailable" in str(exc):
                 try:

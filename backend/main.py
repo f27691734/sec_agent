@@ -9,9 +9,11 @@ import tempfile
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager, closing
+from contextlib import asynccontextmanager, closing, contextmanager
+from itertools import islice
 from pathlib import Path
-from typing import Literal
+from threading import Lock
+from typing import BinaryIO, Literal
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
@@ -26,28 +28,37 @@ from .archive import ARCHIVE_SUFFIXES, REPORT_FILES, REPORT_LIMIT, UPLOAD_LIMIT,
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(os.getenv("AUDIT_DATA_DIR", ROOT / ".audit-data")).resolve()
 WEB = ROOT / "frontend/dist"
-RETENTION_DAYS = int(os.getenv("AUDIT_RETENTION_DAYS", "7"))
+RETENTION_DAYS = int(os.getenv("AUDIT_RETENTION_DAYS") or "0")
 _trackers: dict[str, activity.Tracker] = {}
+_db_writer = Lock()
 if RETENTION_DAYS < 0:
     raise ValueError("AUDIT_RETENTION_DAYS must be non-negative")
 PHASES = ("架构与范围", "覆盖与规范", "候选复核", "结果整理", "记录复核", "报告交付")
 Profile = Literal["quick", "standard", "deep"]
 ACTIVE = ("queued", "running")
-MAX_ACTIVE = 4
 
 
 def connection():
-    db = sqlite3.connect(DATA / "audits.sqlite3", timeout=15)
+    db = sqlite3.connect(DATA / "audits.sqlite3")
     db.execute("PRAGMA foreign_keys=ON")
     db.row_factory = sqlite3.Row
     return closing(db)
+
+
+@contextmanager
+def write_db():
+    # SQLite has one writer. Wait for the previous local transaction before
+    # opening another, without keeping a connection open for a model call.
+    with _db_writer, connection() as db, db:
+        yield db
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     DATA.mkdir(parents=True, exist_ok=True, mode=0o700)
     (DATA / "jobs").mkdir(exist_ok=True, mode=0o700)
-    with connection() as db, db:
+    with write_db() as db:
+        db.execute("PRAGMA journal_mode=WAL")
         db.execute("""
             CREATE TABLE IF NOT EXISTS jobs (
                 id TEXT PRIMARY KEY, name TEXT NOT NULL, bytes INTEGER NOT NULL DEFAULT 0,
@@ -83,7 +94,7 @@ async def lifespan(app: FastAPI):
     for path in (DATA / "jobs").glob("codeagent-*"):
         if path.is_dir() and not path.is_symlink():
             shutil.rmtree(path)
-    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="controls") as executor:
+    with ThreadPoolExecutor(thread_name_prefix="controls") as executor:
         app.state.executor = executor
         yield
 
@@ -112,7 +123,8 @@ def get_job(key: str, db=None) -> dict:
         with connection() as conn:
             return get_job(key, conn)
     row = db.execute(
-        "SELECT * FROM jobs WHERE id=? AND mode IS NOT NULL AND (?=0 OR julianday(created_at) >= julianday('now', ?))",
+        """SELECT * FROM jobs WHERE id=? AND mode IS NOT NULL AND
+           (?=0 OR status IN ('queued','running') OR julianday(created_at) >= julianday('now', ?))""",
         (key, RETENTION_DAYS, f"-{RETENTION_DAYS} days"),
     ).fetchone()
     if row is None:
@@ -146,8 +158,10 @@ def overview():
 
 @app.get("/api/audits")
 def audits():
-    with connection() as db, db:
-        purge_expired(db)
+    if RETENTION_DAYS:
+        with write_db() as db:
+            purge_expired(db)
+    with connection() as db:
         rows = db.execute("""
             SELECT id, name, mode, scan_mode, phase, status, stage, created_at, bytes, files, lines, found, confirmed,
                    CASE WHEN result_sha IS NOT NULL THEN 'sn0w1e_skill' END AS source
@@ -163,7 +177,9 @@ def register(folder: Path, name: str, size: int, sha: str, mode: str, profile: s
     entries = list(root.iterdir())
     if len(entries) == 1 and entries[0].is_dir() and entries[0].name not in {"docs", ".security"}:
         root = entries[0]
-    paths = [p for p in root.rglob("*") if p.is_file()]
+    # A manual registration only needs a non-empty workspace.
+    files = (p for p in root.rglob("*") if p.is_file())
+    paths = list(files if mode == "threat" else islice(files, 1))
     if not paths:
         raise ArchiveError("项目中没有文件。")
     key = str(uuid4())
@@ -174,7 +190,7 @@ def register(folder: Path, name: str, size: int, sha: str, mode: str, profile: s
     else:
         # 这里只登记项目摘要。阶段由人工记录，不启动审计或按上传成功推断完成。
         status, stage, phase, report = "waiting", PHASES[0], 1, None
-    with connection() as db, db:
+    with write_db() as db:
         db.execute("""INSERT INTO jobs(id,name,bytes,sha256,mode,scan_mode,status,stage,phase,report)
                       VALUES (?,?,?,?,?,?,?,?,?,?)""",
                    (key, name, size, sha, mode, profile, status, stage, phase, report))
@@ -190,20 +206,20 @@ def execute_controls(key: str, workspace: Path, name: str):
         return (json.dumps(summary) if summary else None, review.elapsed_ms(started))
 
     def update(stage):
-        with connection() as db, db:
+        with write_db() as db:
             db.execute("UPDATE jobs SET status='running', stage=? WHERE id=?", (stage, key))
 
     def publish(snapshot):
-        with connection() as db, db:
+        with write_db() as db:
             db.execute("UPDATE jobs SET report=?,agent_activity=? WHERE id=? AND status='running'",
                        (json.dumps(snapshot, ensure_ascii=False), stats()[0], key))
 
     try:
-        with connection() as db, db:
+        with write_db() as db:
             db.execute("UPDATE jobs SET run_started_ms=? WHERE id=?", (time.time_ns() // 1_000_000, key))
         result = review.review(workspace, name, update, publish=publish, tracker=tracker)
         partial = result["gaps"] or result["status_counts"].get("INSUFFICIENT_EVIDENCE")
-        with connection() as db, db:
+        with write_db() as db:
             db.execute("""UPDATE jobs SET status=?,stage='报告已生成',report=?,agent_activity=?,
                           run_elapsed_ms=? WHERE id=?""",
                        ("partial" if partial else "completed", json.dumps(result, ensure_ascii=False), *stats(), key))
@@ -217,7 +233,7 @@ def execute_controls(key: str, workspace: Path, name: str):
     finally:
         _trackers.pop(key, None)
         shutil.rmtree(workspace, ignore_errors=True)
-    with connection() as db, db:
+    with write_db() as db:
         db.execute("""UPDATE jobs SET status='failed',stage='审查失败',error=?,agent_activity=?,
                       run_elapsed_ms=? WHERE id=?""", (reason, *stats(), key))
 
@@ -225,11 +241,8 @@ def execute_controls(key: str, workspace: Path, name: str):
 def enqueue_controls(folder: Path, name: str, size: int, sha: str):
     key = str(uuid4())
     workspace = DATA / "jobs" / ("codeagent-" + key)
-    with connection() as db, db:
+    with write_db() as db:
         db.execute("BEGIN IMMEDIATE")
-        active = db.execute("SELECT count(*) FROM jobs WHERE mode='codeagent' AND status IN ('queued','running')")
-        if active.fetchone()[0] >= MAX_ACTIVE:
-            raise HTTPException(429, "CodeAgent 审查队列已满，请稍后再试。")
         db.execute("""INSERT INTO jobs(id,name,bytes,sha256,mode,status,stage)
                       VALUES (?,?,?,?,'codeagent','queued','等待 CodeAgent 规范审查')""", (key, name, size, sha))
         job = get_job(key, db)
@@ -240,14 +253,14 @@ def enqueue_controls(folder: Path, name: str, size: int, sha: str):
         app.state.executor.submit(execute_controls, key, workspace, name)
     except Exception:
         shutil.rmtree(workspace, ignore_errors=True)
-        with connection() as db, db:
+        with write_db() as db:
             db.execute("DELETE FROM jobs WHERE id=?", (key,))
         raise
     return job
 
 
 @app.post("/api/audits", status_code=201, responses={202: {"description": "CodeAgent 规范审查已入队"}})
-async def upload(request: Request, response: Response, filename: str = Query(min_length=1, max_length=200),
+async def upload(request: Request, response: Response, filename: str = Query(min_length=1),
                  mode: Literal["audit", "threat", "codeagent"] | None = None, profile: Profile | None = None,
                  scan_mode: Literal["quick", "standard", "deep", "threat"] | None = None):
     """登记六阶段项目、创建威胁模型草稿或显式提交 CodeAgent 规范审查。"""
@@ -282,8 +295,8 @@ async def upload(request: Request, response: Response, filename: str = Query(min
         with (folder / "upload").open("xb") as stream:
             async for chunk in request.stream():
                 size += len(chunk)
-                if size > UPLOAD_LIMIT:
-                    raise HTTPException(413, "源码包超过大小上限。")
+                if UPLOAD_LIMIT and size > UPLOAD_LIMIT:
+                    raise HTTPException(413, f"源码包超过 AUDIT_UPLOAD_MIB（{UPLOAD_LIMIT // 1024**2} MiB）。")
                 digest.update(chunk)
                 stream.write(chunk)
         try:
@@ -299,7 +312,7 @@ async def upload(request: Request, response: Response, filename: str = Query(min
 
 @app.put("/api/audits/{job_id}/phase")
 def set_phase(job_id: UUID, phase: int = Query(ge=1, le=6)):
-    with connection() as db, db:
+    with write_db() as db:
         db.execute("BEGIN IMMEDIATE")
         job = get_job(str(job_id), db)
         if job["status"] != "waiting":
@@ -316,9 +329,9 @@ class ModelEdit(BaseModel, extra="forbid"):
 
 @app.put("/api/audits/{job_id}/threat-model")
 def edit_model(job_id: UUID, edit: ModelEdit):
-    if not edit.content.strip() or "\0" in edit.content or len(edit.content.encode()) > threat.MAX_DOCUMENT:
-        raise HTTPException(422, "模型不能为空或超过 256 KiB。")
-    with connection() as db, db:
+    if not edit.content.strip() or "\0" in edit.content:
+        raise HTTPException(422, "模型不能为空或含非法字符。")
+    with write_db() as db:
         db.execute("BEGIN IMMEDIATE")
         job = get_job(str(job_id), db)
         if job["mode"] != "threat":
@@ -335,7 +348,7 @@ def edit_model(job_id: UUID, edit: ModelEdit):
 
 @app.delete("/api/audits/{job_id}", status_code=204)
 def delete(job_id: UUID):
-    with connection() as db, db:
+    with write_db() as db:
         db.execute("BEGIN IMMEDIATE")
         job = get_job(str(job_id), db)
         if job["status"] in ACTIVE:
@@ -347,12 +360,12 @@ def delete(job_id: UUID):
         db.execute("DELETE FROM codeagent_counts WHERE job_id=?", (key,))
 
 
-def save_import(data: bytes, zipped: bool, filename: str, target: UUID | None) -> tuple[dict, bool]:
+def save_import(data: bytes | BinaryIO, zipped: bool, filename: str, target: UUID | None) -> tuple[dict, bool]:
     files = report_files(data, zipped)
     report = dashboard.imported_report(files)
     meta = report["metadata"]
     name = (meta["repo"] or filename).replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
-    name = "".join(ch for ch in name if ch.isprintable()).strip()[:200] or "审计结果"
+    name = "".join(ch for ch in name if ch.isprintable()).strip() or "审计结果"
     status = "partial" if report["partial_reasons"] else "completed"
     # Stable across ZIP compression, enclosing directory and member order.
     digest = hashlib.sha256()
@@ -360,7 +373,7 @@ def save_import(data: bytes, zipped: bool, filename: str, target: UUID | None) -
         digest.update(key.encode() + b"\0" + hashlib.sha256(files[key]).digest())
     sha = digest.hexdigest()
     encoded = json.dumps(report, ensure_ascii=False, allow_nan=False)
-    with connection() as db, db:
+    with write_db() as db:
         db.execute("BEGIN IMMEDIATE")
         if target:
             job = get_job(str(target), db)
@@ -404,7 +417,7 @@ def save_import(data: bytes, zipped: bool, filename: str, target: UUID | None) -
         ]}, "example": {"findings.json": [], "run-metadata.json": {"profile": "standard"}}},
     }}},
 )
-async def import_report(request: Request, response: Response, filename: str = Query("", max_length=255),
+async def import_report(request: Request, response: Response, filename: str = Query(""),
                         target: UUID | None = None):
     """导入已有 audit 结果。接受单次运行的 ZIP、findings 数组或按原始文件名组织的 JSON 对象。
 
@@ -416,15 +429,18 @@ async def import_report(request: Request, response: Response, filename: str = Qu
     content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     if content_type not in {"application/json", "application/zip"}:
         raise HTTPException(415, "请使用 application/json 或 application/zip 导入报告。")
-    data = io.BytesIO()
-    async for chunk in request.stream():
-        if data.tell() + len(chunk) > REPORT_LIMIT:
-            raise HTTPException(413, f"报告不得超过 {REPORT_LIMIT // 1024**2} MiB。")
-        data.write(chunk)
     try:
-        job, duplicate = await run_in_threadpool(save_import, data.getvalue(), content_type == "application/zip", filename, target)
+        with tempfile.TemporaryFile(dir=DATA / "jobs") as data:
+            async for chunk in request.stream():
+                if REPORT_LIMIT and data.tell() + len(chunk) > REPORT_LIMIT:
+                    raise HTTPException(413, f"报告超过 AUDIT_REPORT_MIB（{REPORT_LIMIT // 1024**2} MiB）。")
+                data.write(chunk)
+            data.seek(0)
+            job, duplicate = await run_in_threadpool(save_import, data, content_type == "application/zip", filename, target)
     except ArchiveError as exc:
         raise HTTPException(422, str(exc)) from exc
+    except sqlite3.DataError as exc:
+        raise HTTPException(413, "报告超过当前 SQLite 支持的单条记录大小。") from exc
     except (UnicodeError, RecursionError) as exc:
         raise HTTPException(422, "文件编码或 JSON 嵌套层数异常。") from exc
     if duplicate:
@@ -443,7 +459,7 @@ def status(job_id: UUID):
 
 
 def save_activity(job_id, summary):
-    with connection() as db, db:
+    with write_db() as db:
         db.execute("BEGIN IMMEDIATE")
         job = get_job(str(job_id), db)
         if job["mode"] != "audit" or (job["agent_activity"] or {}).get("source") == "bridge":
@@ -457,14 +473,10 @@ def save_activity(job_id, summary):
 async def import_activity(job_id: UUID, request: Request):
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "text/plain":
         raise HTTPException(415, "请使用 text/plain 提交脱敏统计行。")
-    body = bytearray()
-    async for chunk in request.stream():
-        if len(body) + len(chunk) > activity.LIMIT:
-            raise HTTPException(413, "运行统计不得超过 256 KiB。")
-        body.extend(chunk)
+    body = await request.body()
     try:
-        summary = activity.parse_summary(body.decode())
-    except ValueError:
+        summary = await run_in_threadpool(activity.parse_summary, body.decode())
+    except (ValueError, OverflowError):
         raise HTTPException(422, "运行统计格式有误，请检查委派编号、角色和活动时间。") from None
     return await run_in_threadpool(save_activity, job_id, summary)
 
@@ -483,7 +495,7 @@ def confirm_finding(job_id: UUID, index: int, decision: Confirmation):
     # Only terminal reports have an immutable finding order. Serialize edits
     # so concurrent decisions on different findings cannot overwrite one another.
     key = str(job_id)
-    with connection() as db, db:
+    with write_db() as db:
         db.execute("BEGIN IMMEDIATE")
         job = get_job(key, db)
         report = job["report"]
@@ -544,12 +556,9 @@ def architecture(job_id: UUID):
     if report.get("source") == "sn0w1e_skill":
         with connection() as db:
             row = db.execute(
-                "SELECT substr(content,1,?) AS preview, length(content) AS size FROM report_files "
-                "WHERE job_id=? AND filename='architecture.md'", (256 * 1024, job["id"])
+                "SELECT content FROM report_files WHERE job_id=? AND filename='architecture.md'", (job["id"],)
             ).fetchone()
-        if row and row["size"] > 256 * 1024:
-            raise HTTPException(413, "架构文档超过 256 KiB，请下载原件查看。")
-        content = row["preview"].decode("utf-8-sig") if row and row["preview"] else ""
+        content = row["content"].decode("utf-8-sig") if row else ""
     else:
         raise HTTPException(404, "该任务没有架构报告。")
     if not content.strip():

@@ -14,6 +14,7 @@ const tabs = { issues: '安全问题', standards: '企业规范', architecture: 
 const keyword = ref('')
 const confidence = ref('')
 const ruleNames = {
+  __proto__: null,
   'SC-ORG-01': '敏感信息禁止打印', 'SC-ORG-02': '敏感信息禁止明文存储',
   'SC-ORG-03': '敏感信息必须加密传输', 'SC-ORG-04': '禁止 IPv4 全零监听',
   'SC-ORG-05': '安全用途使用密码学安全随机数', 'SC-ORG-06': '不得仅用注释停用功能',
@@ -171,7 +172,7 @@ const confirmed = item => item.review_status === 'confirmed'
       <h2>企业安全规范检查</h2>
       <select v-if="standards" v-model="rule" aria-label="选择规范">
         <option value="">全部规范</option>
-        <option v-for="(name, id) in ruleNames" :key="id" :value="id">{{ id }} · {{ name }}</option>
+        <option v-for="(_, id) in standards.by_rule" :key="id" :value="id">{{ id }}{{ ruleNames[id] ? ' · ' + ruleNames[id] : '' }}</option>
       </select>
     </div>
     <p v-if="!standards">未提供 standards-results.jsonl，无法统计规范偏差。</p>
@@ -202,7 +203,7 @@ const confirmed = item => item.review_status === 'confirmed'
         <div class="table-wrap"><table>
           <thead><tr><th>规则</th><th v-for="label in decisions" :key="label">{{ label }}</th></tr></thead>
           <tbody><tr v-for="(counts, rule) in standards.by_rule" :key="rule">
-            <th scope="row">{{ rule }} · {{ ruleNames[rule] }}</th><td v-for="(_, key) in decisions" :key="key">{{ counts[key] }}</td>
+            <th scope="row">{{ rule }}{{ ruleNames[rule] ? ' · ' + ruleNames[rule] : '' }}</th><td v-for="(_, key) in decisions" :key="key">{{ counts[key] }}</td>
           </tr></tbody>
         </table></div>
       </details>

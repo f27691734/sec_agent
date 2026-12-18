@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { FileInput, LoaderCircle, X } from 'lucide-vue-next'
 
-const props = defineProps({ limit: { type: Number, default: 128 * 1024 ** 2 }, request: Function })
+const props = defineProps({ limit: { type: Number, default: 0 }, request: Function })
 const emit = defineEmits(['imported'])
 const names = ['findings.json', 'run-metadata.json', 'coverage-ledger.json', 'standards-results.jsonl',
   'REPORT.md', 'FINDINGS-DETAIL.md', 'NEEDS-VALIDATION.md', 'architecture.md']
@@ -40,7 +40,7 @@ function pick(event) {
 function choose(chosenFiles) {
   files.value = chosenFiles
   error.value = ''
-  if (bytes.value > props.limit) {
+  if (props.limit && bytes.value > props.limit) {
     error.value = '报告大小超过上限，请精简导入的文件。'
   } else if (!zipped.value) {
     const chosen = new Set(files.value.map(file => file.name))
@@ -108,7 +108,7 @@ async function submit() {
         <FileInput :size="20"/>
         <strong>{{ files.length ? '重新选择文件' : '选择报告文件' }}</strong>
         <span class="muted">{{ files.length ? '已选 ' + files.length + ' 个文件 · ' + Math.ceil(bytes / 1024) + ' KB' :
-          '支持多选 · 最大 ' + Math.floor(limit / 1024 ** 2) + ' MiB' }}</span>
+          limit ? '支持多选 · 最大 ' + Math.floor(limit / 1024 ** 2) + ' MiB' : '支持多选或单个 ZIP 包' }}</span>
       </button>
       <p v-if="files.length" class="filenames">{{ files.map(file => file.name).join(' · ') }}</p>
       <p v-if="error" class="import-error" role="alert">{{ error }}</p>

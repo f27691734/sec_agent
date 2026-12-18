@@ -1,4 +1,4 @@
-"""Authenticated single-flight bridge for supplied policy checks only."""
+"""Authenticated bridge for supplied policy checks only, isolated by attempt."""
 import hmac
 import json
 import os
@@ -40,8 +40,10 @@ class Bridge:
         self.token = "Bearer " + key
         self.info, self.binary = info, binary
         self.lock = threading.Lock()
-        self.active = None
-        self.idle = min(600, max(5, int(os.getenv("REVIEW_IDLE_SECONDS", "480"))))
+        self.active = {}
+        self.idle = int(os.getenv("REVIEW_IDLE_SECONDS") or "0")
+        if self.idle < 0:
+            raise Failure("invalid_timeout")
 
     def submit(self, data):
         attempt, payload = data.get("attempt"), data.get("payload")
@@ -52,24 +54,22 @@ class Bridge:
         } or not isinstance(payload["controls"], list) or not payload["controls"]:
             raise Failure("invalid_request")
         prompt = INSTRUCTIONS + json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-        if len(prompt.encode()) > 63000:
-            raise Failure("prompt_limit")
-        budget = data.get("timeout", 600)
-        if type(budget) is not int or not 1 <= budget <= 600:
+        budget = data.get("timeout")
+        if budget is not None and (type(budget) is not int or budget < 1):
             raise Failure("invalid_timeout")
-        if not self.lock.acquire(blocking=False):
-            raise Failure("codeagent_busy")
+        cancel, stats, monitor = threading.Event(), {}, SessionActivity()
+        with self.lock:
+            if attempt in self.active:
+                raise Failure("codeagent_busy")
+            self.active[attempt] = (cancel, stats, monitor)
         try:
-            deadline = time.monotonic() + budget
-            cancel, stats = threading.Event(), {}
-            monitor = SessionActivity()
-            self.active = (attempt, cancel, stats, monitor)
+            deadline = time.monotonic() + budget if budget else None
             metrics = []
             with tempfile.TemporaryDirectory(prefix="text-") as cwd:
                 resume = None
                 for n in range(2):
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0 or cancel.is_set():
+                    remaining = deadline - time.monotonic() if deadline is not None else None
+                    if (remaining is not None and remaining <= 0) or cancel.is_set():
                         raise Failure("cancelled" if cancel.is_set() else "deadline")
                     stats["call"] = n + 1
                     result = invoke(self.binary, self.info["partial"], cwd, prompt, cancel,
@@ -81,8 +81,8 @@ class Bridge:
                     resume, prompt = result["session_id"], CORRECT
             raise Failure("contract_json")
         finally:
-            self.active = None
-            self.lock.release()
+            with self.lock:
+                self.active.pop(attempt, None)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -94,8 +94,6 @@ class Handler(BaseHTTPRequestHandler):
         self.connection.settimeout(10)
 
     def send(self, code, obj):
-        if obj.get("activity") and len(json.dumps(obj["activity"])) > 1024 * 1024:
-            obj = {**obj, "activity": None}
         body = json.dumps(obj, ensure_ascii=False, allow_nan=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
@@ -112,15 +110,23 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"protocol": "controls-v1", **bridge.info})
         if self.command == "POST" and self.path == "/invoke":
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 128000:
-                return self.send(413, {"error": "body_limit"})
-            data = json.loads(self.rfile.read(size))
+            if size <= 0:
+                raise Failure("invalid_request")
+            body = bytearray()
+            while len(body) < size:
+                piece = self.rfile.read(min(65536, size - len(body)))
+                if not piece:
+                    raise Failure("invalid_request")
+                body.extend(piece)
+            data = json.loads(body)
             if not isinstance(data, dict):
                 raise Failure("invalid_request")
             return self.send(200, bridge.submit(data))
-        active = bridge.active
+        attempt = self.path.rsplit("/", 1)[-1]
+        with bridge.lock:
+            active = bridge.active.get(attempt)
         if active:
-            attempt, cancel, stats, monitor = active
+            cancel, stats, monitor = active
             if self.command == "GET" and self.path == "/progress/" + attempt:
                 return self.send(200, {**stats, "activity": monitor.snapshot()})
             if self.command == "POST" and self.path == "/cancel/" + attempt:

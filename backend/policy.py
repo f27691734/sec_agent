@@ -16,7 +16,7 @@ class Reference(BaseModel):
     model_config = ConfigDict(extra="forbid")
     path: Text
     line: int = Field(strict=True, ge=1)
-    quote: str = Field(min_length=4, max_length=160)
+    quote: str = Field(min_length=4)
 
 
 class Check(BaseModel):
@@ -24,7 +24,7 @@ class Check(BaseModel):
     control_id: Text
     status: Status
     observation: Text
-    references: list[Reference] = Field(default_factory=list, max_length=10)
+    references: list[Reference] = Field(default_factory=list)
 
 
 class UnitReview(BaseModel):

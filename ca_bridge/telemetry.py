@@ -1,6 +1,5 @@
 """Read only the current CLI session's event metadata. Never send raw IDs or text."""
 import json
-import time
 from datetime import datetime
 from pathlib import Path
 from threading import Lock
@@ -37,8 +36,6 @@ class SessionActivity:
         self.side_events = {}
         self.child_files = {}
         self.skipped = 0
-        self.last = 0
-        self.cache = None
 
     def bind(self, sid):
         if sid and not self.session:
@@ -111,27 +108,19 @@ class SessionActivity:
             if child:
                 self.child_files[path] = path.stat().st_size
             stream.seek(self.offsets.get(path, 0))
-            while raw := stream.readline(1024 * 1024):
-                if not raw.endswith(b"\n") and not final and not stream.peek(1):
+            while raw := stream.readline():
+                if not raw.endswith(b"\n") and not final:
                     break  # A writer can still be appending this line.
-                if len(raw) >= 1024 * 1024:
-                    while raw and not raw.endswith(b"\n"):
-                        raw = stream.readline(1024 * 1024)
+                try:
+                    self._read_event(_object(json.loads(raw)), child)
+                except (ValueError, TypeError, RecursionError, OverflowError, OSError):
                     self.skipped += 1
-                else:
-                    try:
-                        self._read_event(_object(json.loads(raw)), child)
-                    except (ValueError, TypeError, RecursionError, OverflowError, OSError):
-                        self.skipped += 1
                 self.offsets[path] = stream.tell()
 
     def snapshot(self, final=False):
         if not self.session:
             return None
         with self.lock:
-            if not final and time.monotonic() - self.last < 3:
-                return self.cache
-            self.last = time.monotonic()
             try:
                 for path, child in self._paths():
                     self._read(path, child, final)
@@ -148,7 +137,6 @@ class SessionActivity:
                 calls.append({**call, "agent": alias})
             events = {**self.side_events, **self.events}
             rows = [{"agent": alias, **events[a]} for a, alias in agents.items() if a in events]
-            self.cache = {"calls": calls, "agents": rows, "skipped": self.skipped,
-                          "files": len(self.child_files), "bytes": sum(self.child_files.values()),
-                          "unlinked": len(events.keys() - agents.keys())}
-            return self.cache
+            return {"calls": calls, "agents": rows, "skipped": self.skipped,
+                    "files": len(self.child_files), "bytes": sum(self.child_files.values()),
+                    "unlinked": len(events.keys() - agents.keys())}

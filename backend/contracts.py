@@ -102,7 +102,7 @@ class RejectedFinding(Finding):
 
 
 AuditFinding = Annotated[StaticFinding | PendingFinding | RejectedFinding, Field(discriminator="verdict")]
-FINDINGS = TypeAdapter(Annotated[list[AuditFinding], Field(max_length=1000)])
+FINDINGS = TypeAdapter(list[AuditFinding])
 
 
 class RunMetadata(BaseModel):
@@ -126,7 +126,7 @@ class CoverageUnit(BaseModel):
     unresolved: list[Prose] = Field(default_factory=list)
 
 
-LEDGER = TypeAdapter(Annotated[list[CoverageUnit], Field(max_length=10000)])
+LEDGER = TypeAdapter(list[CoverageUnit])
 
 
 class Deviation(ReportObject):

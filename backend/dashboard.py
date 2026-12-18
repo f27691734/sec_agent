@@ -10,10 +10,9 @@ from typing import get_args
 
 from pydantic import ValidationError
 
-from .archive import MIB, REPORT_FILES, ArchiveError, report_json
+from .archive import REPORT_FILES, ArchiveError, report_json
 from .contracts import FINDINGS, LEDGER, Level, RunMetadata, StandardsHeader, StandardsRow
 
-RULES = [f"SC-ORG-{i:02}" for i in range(1, 11)]
 CHECK_STATES = ("pass", "fail", "uncertain", "not_applicable", "pending")
 
 
@@ -21,7 +20,6 @@ def standards_summary(data: bytes) -> tuple[dict, list[str]]:
     """Count each text range once. Missing decisions count as pending, never as passes."""
     rows = io.BytesIO(data)
     counts = Counter()
-    by_rule = {key: dict.fromkeys(CHECK_STATES, 0) for key in RULES}
     file_ends = {}
     file_hashes = {}
     incomplete = set()
@@ -29,15 +27,11 @@ def standards_summary(data: bytes) -> tuple[dict, list[str]]:
     gaps = []
     number = 1
     try:
-        raw_header = rows.readline(MIB + 3)
-        if len(raw_header.rstrip(b"\r\n")) > MIB:
-            raise ArchiveError("规范表头超过 1 MiB。")
-        header = StandardsHeader.model_validate(report_json(raw_header, "规范表头"))
-        if header.rules != RULES:
-            raise ArchiveError("规范表头应包含 SC-ORG-01 至 SC-ORG-10。")
-        for number, raw in enumerate(iter(lambda: rows.readline(MIB + 3), b""), 2):
-            if len(raw.rstrip(b"\r\n")) > MIB:
-                raise ArchiveError(f"规范记录第 {number} 行超过 1 MiB。")
+        header = StandardsHeader.model_validate(report_json(rows.readline(), "规范表头"))
+        if not header.rules or len(set(header.rules)) != len(header.rules):
+            raise ArchiveError("规范表头需要至少一个规则编号，编号不能重复。")
+        by_rule = {key: dict.fromkeys(CHECK_STATES, 0) for key in header.rules}
+        for number, raw in enumerate(rows, 2):
             row = StandardsRow.model_validate(report_json(raw, f"规范记录第 {number} 行"))
             path = row.path
             if row.start is None:
@@ -57,7 +51,7 @@ def standards_summary(data: bytes) -> tuple[dict, list[str]]:
             if file_hashes.setdefault(path, row.sha256) != row.sha256:
                 raise ArchiveError(f"规范记录第 {number} 行的文件摘要与前一段不一致。")
             if (previous is None or row.start != previous + 1 or not row.end or row.end < row.start
-                    or row.end - row.start >= 400 or row.classification or row.gap or row.empty
+                    or row.classification or row.gap or row.empty
                     or row.non_text_reason or row.checks.keys() - by_rule.keys()):
                 raise ArchiveError(f"规范记录第 {number} 行的范围不连续、重叠或规则编号无效。")
             file_ends[path] = row.end
@@ -66,7 +60,7 @@ def standards_summary(data: bytes) -> tuple[dict, list[str]]:
             counts["lines"] += length
             needs_review = False
             complete = True
-            for rule in RULES:
+            for rule in by_rule:
                 check = row.checks.get(rule)
                 status = check.status if check else "pending"
                 by_rule[rule][status] += 1
@@ -101,7 +95,7 @@ def standards_summary(data: bytes) -> tuple[dict, list[str]]:
         raise ArchiveError(f"standards-results.jsonl 第 {number} 行格式错误。") from exc
     paths = {path for path, end in file_ends.items() if end}
     completed = sorted(paths - incomplete)
-    checks = counts["blocks"] * len(RULES)
+    checks = counts["blocks"] * len(by_rule)
     return {
         "policy_sha256": header.policy_sha256, "scope": header.scope, "by_rule": by_rule,
         "files": len(paths), "completed_files": len(completed), "checks": checks,
@@ -230,11 +224,11 @@ def imported_markdown(job: dict) -> str:
             "", "| 规则 | 通过 | 不符合 | 不确定 | 不适用 | 待处理 |", "|---|---:|---:|---:|---:|---:|",
         ]
         for rule, values in s["by_rule"].items():
-            lines.append(f"| {rule} | " + " | ".join(str(values[key]) for key in CHECK_STATES) + " |")
+            lines.append(f"| {md_text(rule)} | " + " | ".join(str(values[key]) for key in CHECK_STATES) + " |")
         lines.append("")
         for issue in s["issues"]:
             path = md_text(issue["path"])
-            lines.append(f"- {issue['rule']} · {path}:{issue['start']}–{issue['end']} · {issue['status']} · "
+            lines.append(f"- {md_text(issue['rule'])} · {path}:{issue['start']}–{issue['end']} · {issue['status']} · "
                          + md_text(issue["basis"]))
             lines.extend(f"  - 偏差 {path}:{d['line']} · {md_text(d['fact'])}" for d in issue["deviations"])
             lines.extend("  - 缺失事实：" + md_text(fact) for fact in issue["missing"])

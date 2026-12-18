@@ -101,7 +101,7 @@ class Collector(unittest.TestCase):
                           message=dict(content=[dict(type="tool_result", tool_use_id="private-id")]))) + "\n")
         event = dict(type="assistant", agentId="child-private", timestamp=101,
                      message=dict(role="assistant", content="private content"))
-        child.write_text(json.dumps(event) + "\n")
+        child.write_text(json.dumps({**event, "padding": "x" * 1048577}) + "\n")
         with parent.open("a") as stream:
             print(json.dumps({**event, "isSidechain": True}), file=stream)
         snapshot = collector.snapshot(final=True)
@@ -137,7 +137,11 @@ class ImportActivity(unittest.TestCase):
             url = job + "/activity"
             self.assertEqual(client.put(threat + "/activity", headers=headers, content=SAMPLE).status_code, 409)
             self.assertEqual(client.put(url, content=SAMPLE).status_code, 415)
-            self.assertEqual(client.put(url, headers=headers, content="x"*(activity.LIMIT+1)).status_code, 413)
+            large = "\n".join(f"D{i} P10001 09:00:00 Explore A10002" for i in range(1, 10002))
+            self.assertGreater(len(large), 256 * 1024)
+            result = client.put(url, headers=headers, content=large).json()["agent_activity"]
+            self.assertEqual((result["distinct"], result["delegations"]), (1, 10001))
+            self.assertEqual(result["agents"][0]["id"], "A10002")
             data = client.put(url, headers=headers, content=SAMPLE).json()
             self.assertEqual(data["agent_activity"]["source"], "manual")
             self.assertEqual(data["status"], "waiting")

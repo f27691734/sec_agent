@@ -39,7 +39,7 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8765
 1. 在已有登录目录和 CodeAgent 镜像的服务器上[启用桥接](deploy/codeagent/README.md)。页面右上角显示“CodeAgent 已就绪”表示桥接可达。内网模型是否接受登录需要用 `bash run.sh verify-agent` 或实际任务确认。
 2. 选择“CodeAgent 规范审查”，上传源码包并点击“启动规范审查”。后台先解压，再用固定版本的 Cloudflare 文件规划器分组。规划器只负责选择文件和匹配规范。独立的 CLI 容器接收正文和规则，通过 `controls-v1` 协议返回 JSON。CLI 禁用工具和斜杠命令，不加载项目指令或本地 Skill。
 3. 报告显示模型名、各单元判定、引用行摘要、用时和可用的 token 统计。后端校验引用路径、行号与原文短引，只在最终报告中允许人工确认。报告支持下载 JSON 和 Markdown。看板按已完成单元统计文件和行数，疑似不符合的规范计入发现数。
-4. [内置示例规范](knowledge/controls.json)检查日志个人信息最小化和发布记录可追溯性。沿用旧版每任务最多尝试 12 个单元、15 分钟的预算，超过 48,000 字节的单元跳过。部分覆盖时请查看缺口。队列同时最多容纳 4 个运行中或等待中的任务，单进程串行处理，勿为同一数据库配置多个 Web worker。
+4. [内置示例规范](knowledge/controls.json)检查日志个人信息最小化和发布记录可追溯性。分组采用随包规划器的原生默认值。工程层不再按单元数、单元字节数或执行时长提前停止处理。不同任务可并发，实际工作线程数由 Python 的线程池决定。每个任务内部依次核对各单元。仍须为同一数据库运行单个 Web worker，以便管理本地任务状态。
 
 ## 六阶段审计
 
@@ -51,8 +51,8 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8765
 | 运行文件 | 用途 |
 | --- | --- |
 | `findings.json` | 必选。问题数组，含静态确认、待验证和已排除三种判定 |
-| `architecture.md` | 架构分析。支持目录、表格、原文和下载，超过 256 KiB 仅下载 |
-| `standards-results.jsonl` | 十条企业规范的判定、偏差、复核记录和缺失事实 |
+| `architecture.md` | 架构分析。支持目录、表格、原文和下载 |
+| `standards-results.jsonl` | 按表头中的企业规范编号统计判定、偏差、复核记录和缺失事实 |
 | `run-metadata.json`、`coverage-ledger.json` | 档位、范围、终态和未决单元 |
 | `REPORT.md`、`FINDINGS-DETAIL.md`、`NEEDS-VALIDATION.md` | 可选原件，随 ZIP 下载 |
 
@@ -88,10 +88,10 @@ A01 ? calls 1 events 8 start 09:00:10 end 09:01:10 span 60.0 s
 | --- | --- |
 | GET /health | 可用模式、CodeAgent 的 enabled / ready / reason、阶段、文件大小和保留期 |
 | POST /audits?filename=project.zip&mode=audit&profile=standard | 登记六阶段任务。profile 取 quick、standard、deep |
-| POST /audits?filename=project.zip&mode=codeagent | 提交规范审查，不接受 profile。返回 202 后轮询任务详情。桥接不可用返回 503，队列满返回 429 |
+| POST /audits?filename=project.zip&mode=codeagent | 提交规范审查，不接受 profile。返回 202 后轮询任务详情。桥接不可用返回 503 |
 | POST /audits?filename=project.zip&mode=threat | 创建模型草稿，不接受 profile |
 | GET /audits 和 GET /audits/{id} | 列表和详情。详情另含 `agent_activity`、`run_started_ms`、`run_elapsed_ms`，无数据时为 null |
-| PUT /audits/{id}/activity | 六阶段任务补录或覆盖脱敏统计。使用 text/plain 提交 D、A 行，最大 256 KiB。返回完整任务详情 |
+| PUT /audits/{id}/activity | 六阶段任务补录或覆盖脱敏统计。使用 text/plain 提交 D、A 行。返回完整任务详情 |
 | DELETE /audits/{id}/activity | 清除手动导入的统计，保留任务和报告。自动统计不允许覆盖或清除 |
 | PUT /audits/{id}/phase?phase=2 | 人工记录第 1 至 6 阶段 |
 | POST /audits/import?target={id} | 提交 ZIP（application/zip）、JSON 数组或按文件名组织的 JSON 对象。省略 target 时独立导入 |
@@ -104,7 +104,20 @@ A01 ? calls 1 events 8 start 09:00:10 end 09:01:10 span 60.0 s
 
 ## 数据与升级
 
-默认使用 `.audit-data/audits.sqlite3`。可通过 `AUDIT_DATA_DIR` 指定存储目录。`AUDIT_RETENTION_DAYS` 默认 7 天，从创建任务起算，设为 0 可保留到手动删除。启动或读取列表时清理到期记录，保留匿名审计计数。CodeAgent 上传包和解压目录在任务结束后清理，其他模式在请求结束时清理。CLI 可能在自己的登录目录保留会话，请按内网数据管理要求处理。配置 `AUDIT_UPLOAD_MIB`、`AUDIT_EXPANDED_MIB`、`AUDIT_FILE_MIB` 和 `AUDIT_ENTRY_LIMIT` 可调整文件保护阈值。
+默认使用 `.audit-data/audits.sqlite3`。可通过 `AUDIT_DATA_DIR` 指定存储目录。`AUDIT_RETENTION_DAYS` 默认为 0，任务保留到手动删除。显式配置正数时从创建时间计天，排队和运行中任务不参与过期清理。启动或读取列表时清理已过期的记录，保留匿名审计计数。CodeAgent 上传包和解压目录在任务结束后清理，其他模式在请求结束时清理。CLI 可能在自己的登录目录保留会话，请按内网数据管理要求处理。服务跳过上传包中的 Git 元数据，拒绝路径穿越、特殊文件和加密条目。TAR 和 TGZ 直接流式解压。
+
+| 可选设置 | 影响范围 |
+| --- | --- |
+| `AUDIT_UPLOAD_MIB` | 源码上传包大小 |
+| `AUDIT_EXPANDED_MIB` | 实际解压内容总量 |
+| `AUDIT_FILE_MIB` | 源码包内单个文件大小 |
+| `AUDIT_ENTRY_LIMIT` | 源码包、报告 ZIP 条目数，含目录 |
+| `AUDIT_REPORT_MIB` | 报告上传大小及解出的报告内容总量 |
+| `REVIEW_IDLE_SECONDS` | CLI 容器内，文本规范审查连续无文本进展的超时时间 |
+
+以上设置均为非负整数，未设置或 0 表示不设应用配额。旧部署中显式指定的正值仍生效。`GET /api/health` 的 `upload_limit_bytes` 和 `report_limit_bytes` 返回 0 时前端不拦截非空大文件。宿主机、文件系统、数据库、代理、浏览器和模型自身的限制仍生效。大型报告建议使用 ZIP 上传，以减少浏览器构建 JSON 时的内存占用。
+
+请仅接受可信来源的项目包。应用不会自动限制资源占用或清除历史数据，部署前需检查可用内存、磁盘、inode 和日志轮转。
 
 服务适合本机单用户使用，没有内置多用户鉴权。请勿直接暴露到公网。上传前清理凭据、个人信息和无关文件。
 

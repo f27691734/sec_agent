@@ -37,6 +37,8 @@ bash run.sh verify
 
 ## 配置和升级
 
-可设置 `SEC_AGENT_INSTANCE`（默认 `secagent-ca`）、`SEC_AGENT_PORT`（默认 8089）、`AUDIT_RETENTION_DAYS`（默认 7 天，0 表示保留至手动删除）及上传保护参数 `AUDIT_UPLOAD_MIB`、`AUDIT_EXPANDED_MIB`、`AUDIT_FILE_MIB`、`AUDIT_ENTRY_LIMIT`。
+可设置 `SEC_AGENT_INSTANCE`（默认 `secagent-ca`）和 `SEC_AGENT_PORT`（默认 8089）。任务默认保留至手动删除。原部署若显式设置了 `AUDIT_RETENTION_DAYS`、`AUDIT_UPLOAD_MIB`、`AUDIT_EXPANDED_MIB`、`AUDIT_FILE_MIB`、`AUDIT_ENTRY_LIMIT`、`AUDIT_REPORT_MIB` 或 `REVIEW_IDLE_SECONDS`，正值仍生效，未设置或 0 表示不设应用配额。
+
+容器继承 Docker 和宿主机资源与日志策略。请确认宿主机的磁盘、内存、inode 和日志轮转配置。应用默认不会因运行时间或单元数量停止文本规范任务。只接受可信项目包，避免压缩包耗尽存储空间。
 
 升级前先在旧目录用旧脚本执行 `bash run.sh stop`，备份对应数据库卷，默认名为 `secagent-ca-data`。新目录沿用相同实例名执行 `up` 和 `verify`。保留期内的六阶段报告和历史 CodeAgent 规范审查报告可继续查看。排查时可运行 `docker logs --tail 60 secagent-ca-web`，请勿公开项目内容或数据库。

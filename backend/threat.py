@@ -7,7 +7,6 @@ from pathlib import Path
 from .archive import ArchiveError
 from .dashboard import md_text
 
-MAX_DOCUMENT = 256 * 1024
 LOCATIONS = ("THREAT-MODEL.md", "docs/threat-model.md", "docs/security/threat-model.md",
              ".security/threat-model.md")
 IGNORED = {"node_modules", "vendor", "third_party", "test", "tests", "__tests__", "fixtures"}
@@ -25,8 +24,6 @@ def existing_model(root: Path, paths: list[Path]) -> Path | None:
 def draft(root: Path, paths: list[Path], project: str) -> dict:
     original = existing_model(root, paths)
     if original:
-        if original.stat().st_size > MAX_DOCUMENT:
-            raise ArchiveError("已有威胁模型超过 256 KiB。")
         try:
             content = original.read_text(encoding="utf-8-sig")
         except UnicodeError as exc:
@@ -55,10 +52,8 @@ def draft(root: Path, paths: list[Path], project: str) -> dict:
         "## Surfaces", "", "以下为目录清单，需确认每个组件的实际职责和数据流向。", "",
         "| 路径 | 文件数 | 信任边界 |", "| --- | ---: | --- |",
     ]
-    for folder, count in sorted(groups.items(), key=lambda x: (-x[1], x[0]))[:50]:
+    for folder, count in sorted(groups.items(), key=lambda x: (-x[1], x[0])):
         sections.append(f"| {md_text(folder)} | {count} | 待确认 |")
-    if len(groups) > 50:
-        sections.extend(["", f"另有 {len(groups) - 50} 个目录未列出。"])
     sections.extend(["", "## Global invariants", "",
                      "- (assumed) 每类数据的访问均需符合已批准的权限范围。请注明负责组件。", ""])
     return {"content": "\n".join(sections), "original_path": None, "original": None, "revision": 1}

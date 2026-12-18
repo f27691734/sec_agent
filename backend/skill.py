@@ -15,7 +15,7 @@ REVISION, DIGEST = (ROOT / "scripts/skill.lock").read_text().split()
 SKILL_NAME = "security-audit"
 PLANNER = ROOT / "deploy/offline/planner.zip"
 SKILL_TARGET = Path("skills") / SKILL_NAME
-Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Signal = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]{1,50}$")]
 
 
@@ -30,7 +30,7 @@ class Control(BaseModel):
     requirement: Text
     exceptions: Text | None = None
     severity: Literal["critical", "high", "medium", "low"]
-    signals: list[Signal] = Field(default_factory=list, max_length=32)
+    signals: list[Signal] = Field(default_factory=list)
 
 
 def load_controls() -> dict[str, Control]:
@@ -89,8 +89,8 @@ def plan_units(source: Path, skill: Path, controls: dict[str, Control]) -> dict:
         result = subprocess.run(
             ["node", str(skill / "unit-review/plan-units.cjs"),
              "--repo", str(source), "--out", str(destination), "--no-threat-model",
-             "--org-context", str(context), "--max-files", "8", "--max-bytes", "24000"],
-            cwd=workspace, capture_output=True, timeout=60,
+             "--org-context", str(context)],
+            cwd=workspace, capture_output=True,
             env={"PATH": os.environ["PATH"], "GIT_CEILING_DIRECTORIES": str(workspace)},
         )
         if result.returncode == 10:
@@ -98,8 +98,6 @@ def plan_units(source: Path, skill: Path, controls: dict[str, Control]) -> dict:
         if result.returncode:
             raise ReviewError("Cloudflare 审计规划失败。")
         plan = json.loads((destination / "plan.json").read_bytes())
-    except subprocess.TimeoutExpired as exc:
-        raise ReviewError("Cloudflare 审计规划超时。") from exc
     except (OSError, ValueError) as exc:
         raise ReviewError("无法读取 Cloudflare 规划结果。") from exc
     if plan.get("org_context", {}).get("skipped"):

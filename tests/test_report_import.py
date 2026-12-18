@@ -122,8 +122,10 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(totals["confirmed"], 0)
         with main.connection() as db, db:
             db.execute("UPDATE jobs SET created_at='2000-01-01'")
-        self.assertEqual(self.client.get(base + "/report?format=zip").status_code, 404)
-        self.assertEqual(self.client.get("/api/audits").json(), [])
+        self.assertEqual(self.client.get(base + "/report?format=zip").status_code, 200)
+        with patch.object(main, "RETENTION_DAYS", 7):
+            self.assertEqual(self.client.get(base + "/report?format=zip").status_code, 404)
+            self.assertEqual(self.client.get("/api/audits").json(), [])
         with main.connection() as db:
             self.assertEqual(db.execute("SELECT count(*) FROM report_files").fetchone()[0], 0)
         self.assertEqual(self.client.get("/api/dashboard").json(), totals)
@@ -170,8 +172,8 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/audits/import", json=data).status_code, 201)
         self.assertEqual(self.client.get("/api/dashboard").json()["files_without_lines"], 1)
 
-    def test_architecture_preview_is_scoped_bounded_and_preserves_original(self):
-        for content, expected in [(None, 404), (" ", 404), ("a" * (256 * 1024 + 1), 413),
+    def test_architecture_preview_is_scoped_and_preserves_large_original(self):
+        for content, expected in [(None, 404), (" ", 404), ("a" * (256 * 1024 + 1), 200),
                                   ("\ufeff## 项目结构\n\n一", 200), ("## 项目结构\n\n二", 200)]:
             with self.subTest(expected=expected):
                 data = {"findings.json": []}
@@ -195,6 +197,34 @@ class ImportTests(unittest.TestCase):
             job = self.client.post("/api/audits/import", json=data).json()
             self.assertEqual(job["report"]["standards"]["issues"][0]["verified"], verified)
             self.assertEqual(job["status"], "completed" if verified else "partial")
+
+    def test_large_report_dynamic_rules_and_large_blocks(self):
+        data = sample()
+        item = data["findings.json"][0]
+        data["findings.json"] = [dict(item, fingerprint=f"case-{i}") for i in range(1001)]
+        data["coverage-ledger.json"] = [
+            {"coverage_id": str(n), "status": "covered", "reviewed_paths": ["a" * 500]}
+            for n in range(10001)
+        ]
+        header, row = data["standards-results.jsonl"][:2]
+        header["rules"] = ["ORG-EXTRA"]
+        row.update(end=501, checks={"ORG-EXTRA": {
+            "status": "pass", "basis": "a" * (1024**2 + 1), "deviations": [], "missing": []
+        }})
+        data["standards-results.jsonl"] = [header, row]
+        files = originals(data)
+        self.assertGreater(len(files["coverage-ledger.json"]), 5 * 1024**2)
+        res = self.upload(package(files))
+        self.assertEqual(res.status_code, 201)
+        report = res.json()["report"]
+        self.assertEqual(len(report["findings"]), 1001)
+        self.assertEqual(report["coverage"]["units"], 10001)
+        self.assertEqual(report["standards"]["completed_lines"], 501)
+        self.assertEqual(report["standards"]["by_rule"]["ORG-EXTRA"]["pass"], 1)
+        header["rules"].append("ORG-EXTRA")
+        self.assertEqual(self.client.post("/api/audits/import", json={
+            "findings.json": [], "standards-results.jsonl": [header],
+        }).status_code, 422)
 
     def test_invalid_trace_and_severity(self):
         item = sample()["findings.json"][1]

@@ -27,19 +27,19 @@ volume="$name-data"
 label="secagent.ca.instance=$name"
 only_local=(--pull=never --entrypoint python --label "$label")
 common=("${only_local[@]}" --init --user 10001:10001 --security-opt no-new-privileges
-        --cap-drop ALL --log-opt max-size=10m --log-opt max-file=3 --env PYTHONDONTWRITEBYTECODE=1)
+        --cap-drop ALL --env PYTHONDONTWRITEBYTECODE=1)
 app=(--mount "type=bind,src=$root/app,dst=/app,readonly" --workdir /app --env PYTHONPATH=/app/deps)
 cli=(--mount "type=bind,src=$root/cli,dst=/bridge,readonly" --workdir /bridge
      --mount "type=bind,src=$login,dst=/home/runner/.cac" --env HOME=/home/runner
      --env AUDIT_CODEAGENT_BIN=/home/runner/codeagentcli/codeagent
-     --env "REVIEW_IDLE_SECONDS=${REVIEW_IDLE_SECONDS:-480}" --memory 2g --cpus 1 --pids-limit 128)
+     --env "REVIEW_IDLE_SECONDS=${REVIEW_IDLE_SECONDS:-0}")
 if [[ $agent == on ]]; then
   app+=(--env AUDIT_RUNTIME=codeagent --env AUDIT_WORKFLOW_MODE=controls)
   if [[ -n ${AUDIT_CONTROLS_FILE:-} ]]; then
     app+=(--mount "type=bind,src=$AUDIT_CONTROLS_FILE,dst=/policy.json,readonly" --env AUDIT_CONTROLS_FILE=/policy.json)
   fi
 fi
-for key in AUDIT_RETENTION_DAYS AUDIT_UPLOAD_MIB AUDIT_EXPANDED_MIB AUDIT_FILE_MIB AUDIT_ENTRY_LIMIT; do
+for key in AUDIT_RETENTION_DAYS AUDIT_UPLOAD_MIB AUDIT_EXPANDED_MIB AUDIT_FILE_MIB AUDIT_ENTRY_LIMIT AUDIT_REPORT_MIB; do
   if [[ -n ${!key:-} ]]; then app+=(--env "$key"); fi
 done
 

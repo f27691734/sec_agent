@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Activity, ChevronDown, ClipboardPaste, X } from 'lucide-vue-next'
 
 const props = defineProps({ job: Object, request: Function, disabled: Boolean })
@@ -10,6 +10,14 @@ const manual = computed(() => props.job.mode === 'audit' && stats.value?.source 
 const running = computed(() => props.job.status === 'running')
 const open = ref(false)
 const tab = ref('agents')
+const page = ref(1)
+const pageSize = 100
+const records = computed(() => stats.value?.[tab.value] ?? [])
+const pages = computed(() => Math.ceil(records.value.length / pageSize))
+const rows = computed(() => records.value.slice((page.value - 1) * pageSize, page.value * pageSize))
+const peak = computed(() => new Set(stats.value?.peak_agents))
+watch(tab, () => { page.value = 1 })
+watch(pages, value => { page.value = Math.max(1, Math.min(page.value, value)) })
 const dialog = ref()
 const input = ref('')
 const error = ref('')
@@ -43,8 +51,8 @@ function edit() {
 // Send only recognized rows. Ignore shell prompts, file paths, totals and other text.
 function safeRows(value) {
   const rows = []
-  const files = value.match(/===== Recent SubAgent Files =====\s*(\d{1,6})\b/)
-  const size = value.match(/===== Recent SubAgent Storage =====\s*(\d{1,8}(?:\.\d{1,8})?) MiB\b/)
+  const files = value.match(/===== Recent SubAgent Files =====\s*(\d+)\b/)
+  const size = value.match(/===== Recent SubAgent Storage =====\s*(\d+(?:\.\d+)?) MiB\b/)
   if (files && size) rows.push('Recent SubAgent Files ' + files[1] + ' Storage ' + size[1] + ' MiB')
   for (const raw of value.split('\n')) {
     const line = raw.trim().replace(/\s+/g, ' ')
@@ -70,6 +78,7 @@ async function submit(clear = false) {
     const job = await props.request('/api/audits/' + props.job.id + '/activity', options)
     emit('updated', job)
     tab.value = job.agent_activity?.distinct ? 'agents' : 'calls'
+    page.value = 1
     open.value = !clear
     dialog.value.close()
   } catch (err) {
@@ -127,13 +136,13 @@ async function submit(clear = false) {
           <span class="muted">{{ clock(stats.start_ms) }} – {{ clock(stats.end_ms) }} UTC</span>
         </div>
         <template v-if="tab === 'agents'">
-          <div v-if="stats.distinct" class="scroll">
+          <div v-if="stats.distinct" class="scroll" :key="page">
             <div class="agent-line headings"><span>子 Agent / 角色</span><span>首末回复 · UTC</span><span>活动区间</span><span>时长</span><span>事件</span></div>
-            <div v-for="a in stats.agents" :key="a.id" class="agent-line">
+            <div v-for="a in rows" :key="a.id" class="agent-line">
               <span class="who"><b>{{ a.id }}</b> {{ role(a.role) }}</span>
               <span class="clocks">{{ a.first == null ? '暂无时间记录' : clock(a.first) + ' – ' + clock(a.last) }}</span>
               <span class="track" aria-hidden="true">
-                <i v-if="a.first != null" :style="position(a)" :class="{ peak: stats.peak_agents.includes(a.id) }"></i>
+                <i v-if="a.first != null" :style="position(a)" :class="{ peak: peak.has(a.id) }"></i>
               </span>
               <span class="span" :title="a.span_ms != null ? a.span_ms / 1000 + ' 秒' : ''">{{ duration(a.span_ms) }}</span>
               <span class="events">{{ a.events ?? '—' }}</span>
@@ -143,11 +152,16 @@ async function submit(clear = false) {
           <p v-if="stats.peak" class="peak-label">首次达到峰值　{{ stats.peak_agents.join(' · ') }}</p>
           <p class="muted">观测跨度从最早的委派或回复算至最后一条记录。重叠按各子 Agent 的首末回复估算，不能据此判断模型同时推理的数量。</p>
         </template>
-        <div v-else class="scroll">
+        <div v-else class="scroll" :key="page">
           <div class="call-line headings"><span>委派</span><span>父会话</span><span>时间 · UTC</span><span>角色</span><span>子 Agent</span></div>
-          <div v-for="c in stats.calls" :key="c.id" class="call-line">
+          <div v-for="c in rows" :key="c.id" class="call-line">
             <b>{{ c.id }}</b><span>{{ c.parent }}</span><span>{{ clock(c.at) }}</span><span>{{ role(c.role) }}</span><span>{{ c.agent || '待关联' }}</span>
           </div>
+        </div>
+        <div v-if="pages > 1" class="row actions pager">
+          <button class="small-link" :disabled="page <= 1" @click="page--">上一页</button>
+          <span>{{ page }} / {{ pages }}</span>
+          <button class="small-link" :disabled="page >= pages" @click="page++">下一页</button>
         </div>
       </div>
     </template>
@@ -160,7 +174,7 @@ async function submit(clear = false) {
           <button type="button" class="icon-button" aria-label="关闭统计弹窗" :disabled="saving" @click="dialog.close()"><X :size="18"/></button>
         </div>
         <p>请核对任务 <b>{{ job.name }}</b>。粘贴同一次运行的 Delegation Details 和 Agent Activity 脱敏统计，时间使用 UTC。请勿粘贴原始日志。</p>
-        <textarea v-model="input" aria-label="脱敏运行统计" required maxlength="262144" spellcheck="false"
+        <textarea v-model="input" aria-label="脱敏运行统计" required spellcheck="false"
           :placeholder="'D01 P01 09:00:00 Explore A01\nA01 ? calls 1 events 8 start 09:00:10 end 09:01:10 span 60.0 s'"></textarea>
         <p v-if="error" role="alert" class="notice">{{ error }}</p>
         <div class="row actions">
@@ -211,7 +225,8 @@ h2 {font-size:16px}
 dialog {width:min(560px,92vw);overflow-wrap:anywhere}
 textarea {display:block;resize:vertical;width:100%;min-height:180px;margin:16px 0;border:1px solid var(--line);color:var(--text);background:var(--subtle);padding:12px;border-radius:10px;font:13px/1.7 monospace}
 .actions {justify-content:flex-end}
-.actions .small-link {margin-right:auto;color:var(--danger)}
+.pager {margin-top:12px;gap:18px}
+dialog .actions .small-link {margin-right:auto;color:var(--danger)}
 @media(max-width:860px) {
   .activity {padding:18px}
   .numbers {grid-template-columns:repeat(3,1fr);gap:15px}

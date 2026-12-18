@@ -8,7 +8,6 @@ import AuditReport from './AuditReport.vue'
 import Overview from './Overview.vue'
 import ImportDialog from './ImportDialog.vue'
 
-const MAX_SIZE = 1024 * 1024 * 1024
 const offlinePackage = import.meta.env.VITE_CODEAGENT_BUNDLE
 const scanModes = {
   deep: { label: '深度审计', icon: Layers },
@@ -74,7 +73,7 @@ const dashboard = computed(() => page.value === 'upload')
 const recent = computed(() => dashboard.value ? jobs.value.slice(0, 5) : jobs.value.filter(job =>
   (status.value === 'all' || job.status === status.value) &&
   job.name.toLowerCase().includes(search.value.trim().toLowerCase())))
-const limit = computed(() => size(health.value?.upload_limit_bytes || MAX_SIZE))
+const limit = computed(() => health.value?.upload_limit_bytes || 0)
 const serviceLabel = computed(() => {
   if (serviceError.value) return '服务离线'
   if (!health.value) return '检查服务'
@@ -141,8 +140,8 @@ function pick(file) {
   if (!file) return
   if (!/\.(zip|tar|tar\.gz|tgz)$/i.test(file.name)) {
     error.value = '请选择 ZIP、TAR、TAR.GZ 或 TGZ 格式的软件包。'
-  } else if (!file.size || file.size > (health.value?.upload_limit_bytes || MAX_SIZE)) {
-    error.value = '请选择非空且不超过服务端上传上限的软件包。'
+  } else if (!file.size || (limit.value && file.size > limit.value)) {
+    error.value = file.size ? '软件包超过服务器设置的上传上限。' : '请选择非空软件包。'
   } else {
     selectedFile.value = file
   }
@@ -343,7 +342,7 @@ onUnmounted(() => {
               <Transition name="fold" mode="out-in">
                 <div v-if="!selectedFile" key="choose">
                   <h2>{{ dragging ? '松开以选择源码包' : '将源码包拖到这里' }}</h2>
-                  <p>支持 ZIP、TAR、TAR.GZ、TGZ 格式，最大 {{ limit }}</p>
+                  <p>支持 ZIP、TAR、TAR.GZ、TGZ 格式<template v-if="limit">，最大 {{ size(limit) }}</template></p>
                 </div>
                 <div v-else key="selected">
                   <h2 class="selected-file" :title="selectedFile.name">{{ dragging ? '松开以替换源码包' : selectedFile.name }}</h2>

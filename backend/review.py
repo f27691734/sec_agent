@@ -14,9 +14,6 @@ from .codeagent import CodeAgent
 from .policy import question, validate_checks
 from .skill import DIGEST, REVISION, PLANNER, SKILL_NAME, ReviewError, install_skill, load_controls, plan_units
 
-MAX_UNITS = 12
-MAX_UNIT_BYTES = 48000
-RUN_LIMIT_SECONDS = 900
 RUNTIME = os.getenv("AUDIT_RUNTIME", "").strip().lower()
 WORKFLOW_MODE = os.getenv("AUDIT_WORKFLOW_MODE", "controls").strip().lower()
 
@@ -62,7 +59,7 @@ def source_units(plan: dict) -> list[dict]:
                 "topics": unit.get("org_context", []),
             })
     if other:
-        plan["skipped"]["非源码文件"] = {"count": len(other), "files": other[:50]}
+        plan["skipped"]["非源码文件"] = {"count": len(other), "files": other}
     if not units:
         raise ReviewError("未找到纳入审查范围的源代码文件。")
     return units
@@ -74,7 +71,6 @@ def review(
 ) -> dict:
     check_runtime()
     started = time.monotonic()
-    deadline = started + RUN_LIMIT_SECONDS
     source = workspace / "source"
     update("解压软件包")
     unpack(workspace / "upload", source, name)
@@ -111,7 +107,7 @@ def review(
             timings={"setup": setup_ms, "total": elapsed_ms(started)},
         )
 
-    attempts = 0
+    last_publish = None
     for index, unit in enumerate(units, 1):
         paths = unit["paths"]
         selected = [
@@ -124,16 +120,6 @@ def review(
         }
         records.append(record)
         reason = None
-        if unit["bytes"] > MAX_UNIT_BYTES:
-            reason = "源文件超出单元输入上限"
-        elif attempts >= MAX_UNITS:
-            reason = "超出本次审查单元预算"
-        elif time.monotonic() >= deadline:
-            reason = "已达到任务时限"
-        if reason:
-            gaps.append({"unit": unit["id"], "reason": reason, "paths": paths})
-            continue
-
         stage = "CodeAgent 文本规范审查"
         update(f"{stage} · 第 {index} / {len(units)} 单元")
         unit_start = time.monotonic()
@@ -142,9 +128,7 @@ def review(
                 path: (source / path).read_text(encoding="utf-8").split("\n")
                 for path in paths
             }
-            attempts += 1
-            timeout = min(deadline - time.monotonic(), 600)
-            result = runtime.check(question(selected, files), max(0.01, timeout))
+            result = runtime.check(question(selected, files))
             metadata["model"] = runtime.model
             record["calls"] = runtime.calls
             checks, errors = validate_checks(result, selected, files)
@@ -161,8 +145,11 @@ def review(
         record["duration_ms"] = elapsed_ms(unit_start)
         if reason:
             gaps.append({"unit": unit["id"], "reason": reason, "paths": paths})
-        if publish and record["state"] in {"completed", "partial"} and index < len(units):
+        # Coalesce interim reports between UI polls. Every unit goes into the final report.
+        if (publish and record["state"] in {"completed", "partial"} and index < len(units)
+                and (last_publish is None or time.monotonic() - last_publish >= 3)):
             publish(snapshot(final=False))
+            last_publish = time.monotonic()
 
     if not any(record["state"] in {"completed", "partial"} for record in records):
         failed = {row["id"] for row in records if row["state"] == "failed"}

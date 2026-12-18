@@ -12,8 +12,6 @@ import time
 from pathlib import Path
 from uuid import UUID
 
-LIMIT = 8 * 1024 * 1024
-LINE_LIMIT = 512 * 1024
 USAGE = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 FLAGS = ("--output-format", "--verbose", "--tools", "--strict-mcp-config", "--mcp-config",
          "--disable-slash-commands", "--setting-sources", "--resume")
@@ -100,8 +98,6 @@ class Stream:
         return round((time.monotonic() - self.started) * 1000)
 
     def feed(self, raw):
-        if len(raw) > LINE_LIMIT:
-            raise Failure("line_limit")
         if not raw.strip():
             return
         try:
@@ -156,8 +152,6 @@ class Stream:
             answer = event.get("result")
             if not isinstance(answer, str) or not answer.strip():
                 raise Failure("empty_result")
-            if len(answer) > 16000:
-                raise Failure("bridge_answer_limit")
             self.answer = answer
             usage = event.get("usage")
             if isinstance(usage, dict):
@@ -192,10 +186,8 @@ def release(proc):
     proc.wait(timeout=2)
 
 
-def invoke(binary, partial, cwd, prompt, cancel, progress, *, resume=None, timeout=600, idle=480, monitor=None):
+def invoke(binary, partial, cwd, prompt, cancel, progress, *, resume=None, timeout=None, idle=None, monitor=None):
     data = prompt.encode()
-    if len(data) > 64000:
-        raise Failure("prompt_limit")
     stream = Stream(resume)
     args = [binary, "-p", "--output-format", "stream-json", "--verbose", "--tools", "",
             "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
@@ -214,31 +206,32 @@ def invoke(binary, partial, cwd, prompt, cancel, progress, *, resume=None, timeo
             try:
                 sel.register(proc.stdout, selectors.EVENT_READ)
                 sel.register(proc.stderr, selectors.EVENT_READ)
-                count, buffer, hint = 0, b"", None
+                buffer, hint = bytearray(), None
                 while sel.get_map() or proc.poll() is None:
                     now = time.monotonic()
                     if cancel.is_set():
                         raise Failure("cancelled")
-                    if now - stream.started >= timeout:
+                    if timeout is not None and now - stream.started >= timeout:
                         raise Failure("deadline")
-                    if now - stream.last >= idle:
+                    if idle and now - stream.last >= idle:
                         raise Failure("no_progress")
                     for key, _ in sel.select(0.2):
                         block = os.read(key.fd, 65536)
                         if not block:
                             sel.unregister(key.fileobj)
                             continue
-                        count += len(block)
-                        if count > LIMIT:
-                            raise Failure("output_limit")
                         if key.fileobj is proc.stderr:
                             hint = hint or diagnostic(block.decode(errors="ignore"))
                             continue
-                        *lines, buffer = (buffer + block).split(b"\n")
-                        if len(buffer) > LINE_LIMIT:
-                            raise Failure("line_limit")
-                        for line in lines:
-                            stream.feed(line)
+                        # Keep only the incomplete JSONL line, including across large reads.
+                        lines = block.split(b"\n")
+                        buffer.extend(lines[0])
+                        if len(lines) > 1:
+                            stream.feed(buffer)
+                            buffer.clear()
+                            for line in lines[1:-1]:
+                                stream.feed(line)
+                            buffer.extend(lines[-1])
                         if monitor and stream.initialized:
                             monitor.bind(stream.session)
                         progress(dict(stream.stats))

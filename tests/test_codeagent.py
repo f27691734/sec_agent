@@ -20,6 +20,15 @@ from ca_bridge import cli, server
 
 
 class Protocol(unittest.TestCase):
+    def test_long_stream_record_and_answer(self):
+        stream = cli.Stream()
+        sid = str(uuid4())
+        stream.feed(json.dumps(dict(type="system", subtype="init", session_id=sid, tools=[])))
+        stream.feed(json.dumps(dict(type="assistant", message={"content": "x" * 524289})))
+        answer = "a" * 16001
+        stream.feed(json.dumps(dict(type="result", sessionId=sid, subtype="success", result=answer)))
+        self.assertEqual(stream.finish(0)["answer"], answer)
+
     def test_fail_closed(self):
         for event, expected in [
             ({"type": "system", "subtype": "init", "tools": ["Read"]}, "tool_policy"),
@@ -117,6 +126,29 @@ class CodeAgentFlow(unittest.TestCase):
                             "private-id", "private-agent"):
                 self.assertNotIn(private, exported)
 
+    def test_policy_review_keeps_all_large_units_after_previous_budget(self):
+        archive = io.BytesIO()
+        with ZipFile(archive, "w") as package:
+            for index in range(13):
+                package.writestr(f"module_{index}.py", "VALUE = 42\n" * 9000)
+        workspace = self.root / "job"
+        workspace.mkdir()
+        (workspace / "upload").write_bytes(archive.getvalue())
+        report = review.review(workspace, "sample.zip", lambda stage: None)
+        self.assertEqual(report["planned_units"], 13)
+        self.assertEqual(report["completed_units"], 13)
+        self.assertFalse(report["gaps"])
+
+    def test_aggregate_stdout_can_cross_eight_mib(self):
+        script = self.bin.read_text().replace(
+            'if "WAIT_FOR_IDLE" in prompt:',
+            'for i in range(9): emit(type="assistant", message={"content": "x" * 1048576})\n'
+            'if "WAIT_FOR_IDLE" in prompt:',
+        )
+        self.bin.write_text(script)
+        result = cli.invoke(str(self.bin), True, self.root, "ok", threading.Event(), lambda _: None)
+        self.assertGreaterEqual(result["metrics"]["events"], 12)
+
     def test_confirm_export_and_recover_historical_report(self):
         package = io.BytesIO()
         with ZipFile(package, "w") as archive:
@@ -187,13 +219,17 @@ class CodeAgentFlow(unittest.TestCase):
         with ThreadPoolExecutor(1) as pool:
             future = pool.submit(client.request, "POST", "/invoke", body, 7)
             for _ in range(100):
-                if self.bridge.active and self.bridge.active[2].get("events"):
+                if attempt in self.bridge.active and self.bridge.active[attempt][1].get("events"):
                     break
                 time.sleep(.02)
             stats = client.request("GET", "/progress/" + attempt)
             self.assertGreater(stats["events"], 0)
             with self.assertRaisesRegex(ReviewError, "codeagent_busy"):
                 client.request("POST", "/invoke", body)
+            # A distinct policy request must not share or cancel the first session.
+            other = dict(body, attempt=uuid4().hex, payload=dict(body["payload"], question="a" * 130000))
+            self.assertTrue(client.request("POST", "/invoke", other, 7)["reply"]["checks"])
+            self.assertIn(attempt, self.bridge.active)
             client.request("POST", "/cancel/" + attempt)
             with self.assertRaisesRegex(ReviewError, "cancelled"):
                 future.result(3)

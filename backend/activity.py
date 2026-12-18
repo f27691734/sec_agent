@@ -6,10 +6,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-LIMIT = 256 * 1024
 DAY = 86_400_000
-Alias = Annotated[int, Field(ge=1, le=9999)]
-Stamp = Annotated[int, Field(ge=0, le=4_102_444_800_000)]
+Alias = Annotated[int, Field(ge=1)]
+Stamp = Annotated[int, Field(ge=0)]
 Role = Literal["general-purpose", "general", "Explore", "Plan", "research", "other", "?"]
 
 
@@ -28,7 +27,7 @@ class Agent(Metadata):
     agent: Alias
     first: Stamp
     last: Stamp
-    events: int = Field(ge=1, le=10**9)
+    events: int = Field(ge=1)
     span_ms: Stamp | None = None
 
     @model_validator(mode="after")
@@ -42,10 +41,10 @@ class Session(Metadata):
     number: Alias | None = None
     calls: list[Call]
     agents: list[Agent]
-    skipped: int = Field(default=0, ge=0, le=10**9)
-    unlinked: int = Field(default=0, ge=0, le=10**9)
-    files: int = Field(default=0, ge=0, le=10**6)
-    bytes: int = Field(default=0, ge=0, le=10**15)
+    skipped: int = Field(default=0, ge=0)
+    unlinked: int = Field(default=0, ge=0)
+    files: int = Field(default=0, ge=0)
+    bytes: int = Field(default=0, ge=0)
 
 
 def summarize(sessions, source, missing=0):
@@ -108,9 +107,9 @@ def summarize(sessions, source, missing=0):
 
 
 CLOCK = r"((?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d)"
-DELEGATION = re.compile(r"D(\d{1,4}) P(\d{1,4}) " + CLOCK + r" ([\w?-]{1,40}) (A\d{1,4}|\?|-)", re.ASCII)
-SPAN = re.compile(r"A(\d{1,4}) [\w?-]{1,40} calls \d{1,5} events (\d{1,9}) start " + CLOCK
-                  + " end " + CLOCK + r" span (\d{1,8}(?:\.\d{1,3})?) s", re.ASCII)
+DELEGATION = re.compile(r"D(\d+) P(\d+) " + CLOCK + r" ([\w?-]{1,40}) (A\d+|\?|-)", re.ASCII)
+SPAN = re.compile(r"A(\d+) [\w?-]{1,40} calls \d+ events (\d+) start " + CLOCK
+                  + " end " + CLOCK + r" span (\d+(?:\.\d+)?) s", re.ASCII)
 
 
 def clock(value):
@@ -139,7 +138,10 @@ def parse_summary(text):
                     raise ValueError
                 at += DAY
             previous = at
-            session = parents.setdefault(int(parent), Session(number=int(parent), calls=[], agents=[]))
+            key = int(parent)
+            if key not in parents:
+                parents[key] = Session(number=key, calls=[], agents=[])
+            session = parents[key]
             agent = int(alias[1:]) if alias.startswith("A") else None
             if agent is not None and owners.setdefault(agent, session) is not session:
                 raise ValueError
@@ -151,9 +153,9 @@ def parse_summary(text):
             if alias in spans:
                 raise ValueError
             spans[alias] = (int(count), clock(start), clock(end), duration)
-        elif match := re.fullmatch(r"Parse statistics *: *\{'bad_time_or_json': (\d{1,9})\}", line):
+        elif match := re.fullmatch(r"Parse statistics *: *\{'bad_time_or_json': (\d+)\}", line):
             skipped = int(match[1])
-        elif match := re.fullmatch(r"Recent SubAgent Files (\d{1,6}) Storage (\d{1,8}(?:\.\d{1,8})?) MiB", line):
+        elif match := re.fullmatch(r"Recent SubAgent Files (\d+) Storage (\d+(?:\.\d+)?) MiB", line):
             files, size = int(match[1]), round(float(match[2]) * 1048576)
         else:
             raise ValueError
