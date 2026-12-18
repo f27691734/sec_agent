@@ -58,6 +58,22 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8765
 
 报告缺件、存在未决覆盖、快速审计或范围有限时，页面可能显示“部分覆盖”。统计以导入文件为准。导入成功不代表验证了源码或真实部署。
 
+## 任务详情中的运行统计
+
+打开审计任务，在“运行统计”里点“查看明细”。时间线按 UTC 显示每个子 Agent 的角色、首末回复、活动时长和回复事件数。切换到“委派记录”可以核对每次委派的父会话、时间、角色和子 Agent 编号。同一父会话多次委派给同一子 Agent 只计一个。未关联的委派不计入子 Agent 数。
+
+- **自动采集**适用于经过本仓库 CodeAgent 桥接的任务。任务详情约每 3.5 秒刷新一次。CLI 容器只按当前请求返回的会话编号读取对应 JSONL，关联委派和子会话，返回匿名编号、角色和数字统计。Web 容器无需挂载登录目录。任务用时从工作线程开始处理算起，排队时间单独排除。现有文本规范审查禁用工具，正常情况下不会启动子 Agent。找不到对应会话时页面提示缺少数据。
+- **手动导入**适用于六阶段登记任务和已有报告。点“导入统计”，粘贴同次运行的脱敏诊断输出，至少包含 Delegation Details 的 D 行，建议一并提供 Agent Activity 的 A 行。浏览器提取统计行后提交。可选的 Recent SubAgent Files 和 Storage 是诊断时间窗口的总数，可能包含其他任务。请自行核对任务归属，不要粘贴原始会话。更新和清除统计都不影响报告或阶段进度。
+
+以下两行是可用的脱敏示例。委派记录按时间排列。自定义角色用 `other` 表示，未关联的子 Agent 用 `?` 表示。
+
+```text
+D01 P01 09:00:00 Explore A01
+A01 ? calls 1 events 8 start 09:00:10 end 09:01:10 span 60.0 s
+```
+
+观测跨度从最早的委派或回复到最后一条记录。重叠峰值按每个子 Agent 的首末回复区间估算，包含中途等待时间。两个区间首尾相接不算重叠。只有一个时间点的记录不参与峰值计算。活动区间不能说明模型实际同时推理的数量。统计随任务保留和删除，已保存的统计随 JSON 报告导出。
+
 ## 威胁建模
 
 选择“威胁建模”，上传项目包，打开模型草稿。优先读取项目根目录的 `THREAT-MODEL.md`，然后检查 `docs/threat-model.md`、`docs/security/threat-model.md`、`.security/threat-model.md` 和其他常用文件名。已有模型保留原文供对照，保存只更新工作副本。
@@ -66,7 +82,7 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8765
 
 ## 接口
 
-所有路径以 `/api` 开头。创建项目时用 `application/octet-stream` 提交文件内容，其他写操作按下表使用 JSON 或查询参数。
+所有路径以 `/api` 开头。创建项目时用 `application/octet-stream` 提交文件内容，其他操作的数据格式见下表。
 
 | 方法和路径 | 参数及结果 |
 | --- | --- |
@@ -74,7 +90,9 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8765
 | POST /audits?filename=project.zip&mode=audit&profile=standard | 登记六阶段任务。profile 取 quick、standard、deep |
 | POST /audits?filename=project.zip&mode=codeagent | 提交规范审查，不接受 profile。返回 202 后轮询任务详情。桥接不可用返回 503，队列满返回 429 |
 | POST /audits?filename=project.zip&mode=threat | 创建模型草稿，不接受 profile |
-| GET /audits 和 GET /audits/{id} | 列表和详情，含任务状态及已保存的报告 |
+| GET /audits 和 GET /audits/{id} | 列表和详情。详情另含 `agent_activity`、`run_started_ms`、`run_elapsed_ms`，无数据时为 null |
+| PUT /audits/{id}/activity | 六阶段任务补录或覆盖脱敏统计。使用 text/plain 提交 D、A 行，最大 256 KiB。返回完整任务详情 |
+| DELETE /audits/{id}/activity | 清除手动导入的统计，保留任务和报告。自动统计不允许覆盖或清除 |
 | PUT /audits/{id}/phase?phase=2 | 人工记录第 1 至 6 阶段 |
 | POST /audits/import?target={id} | 提交 ZIP（application/zip）、JSON 数组或按文件名组织的 JSON 对象。省略 target 时独立导入 |
 | PUT /audits/{id}/findings/{index}/confirmation | 按原始数组下标提交 `{"confirmed":true}` 或 `{"confirmed":false}` |

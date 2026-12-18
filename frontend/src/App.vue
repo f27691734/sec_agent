@@ -112,7 +112,7 @@ async function refresh(manual = false, silent = false) {
   loading = true
   refreshing.value = manual
   try {
-    const active = current.value?.mode === 'codeagent' && ['queued','running'].includes(current.value.status)
+    const active = ['audit', 'codeagent'].includes(current.value?.mode) && ['queued','running'].includes(current.value.status)
     const [nextHealth, nextJobs, counts, detail] = await Promise.all([
       request('/api/health'), request('/api/audits'), request('/api/dashboard'),
       active ? request('/api/audits/' + current.value.id).catch(() => null) : null,

@@ -48,6 +48,21 @@ def check(page, out, url):
         click("创建审计任务")
     assert "mode=audit&profile=standard" in created.value.url
     page.get_by_text("当前阶段 · 1 / 6").wait_for()
+    click("导入统计")
+    page.get_by_label("脱敏运行统计").fill(
+        "===== Recent SubAgent Files =====\n2\n===== Recent SubAgent Storage =====\n0.12 MiB\n"
+        "must never upload\nD01 P01 09:20:00 Explore A01\nD02 P01 09:20:05 general-purpose A02\n"
+        "A01 ? calls 1 events 13 start 09:20:15 end 09:21:15 span 59.8 s\n"
+        "A02 ? calls 1 events 20 start 09:20:25 end 09:22:00 span 95.3 s")
+    with page.expect_request("**/activity") as req:
+        click("保存统计")
+    assert "must never upload" not in req.value.post_data
+    page.get_by_text("首次达到峰值", exact=False).wait_for()
+    assert page.locator(".track i.peak").count() == 2
+    assert page.locator(".numbers strong").all_text_contents() == ["2", "2", "2", "33", "00:02:00"]
+    click("委派记录")
+    page.get_by_text("D02", exact=True).wait_for()
+    click("收起明细")
     page.locator(".phases button").last.click()
     page.get_by_text("当前阶段 · 6 / 6").wait_for()
     click("提交审计结果")
@@ -70,7 +85,14 @@ def check(page, out, url):
     page.get_by_text("![external]", exact=False).first.wait_for()
     click("预览")
     page.set_viewport_size({"width": 375, "height": 812})
+    click("查看明细")
+    click("活动时间线")
+    page.get_by_text("09:20:15 – 09:21:15").wait_for()
     assert page.evaluate("document.body.scrollWidth <= innerWidth")
+    click("更新统计")
+    page.once("dialog", lambda dialog: dialog.accept())
+    click("清除统计")
+    page.get_by_role("button", name="导入统计").wait_for()
     click("覆盖与原件")
     click("安全问题")
     click("返回列表")
@@ -82,6 +104,7 @@ def check(page, out, url):
     with page.expect_request("**/api/audits?*") as created:
         click("打开模型草稿")
     assert "mode=threat" in created.value.url and "profile=" not in created.value.url
+    assert not page.locator(".activity").count()
     box = page.locator("textarea")
     assert "## Principals" in box.input_value()
     box.fill("# 我的模型\n\n## System\n\n测试模型")

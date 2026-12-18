@@ -20,7 +20,8 @@ bridge_answer_limit prompt_limit body_limit contract_json invalid_request
 
 
 class CodeAgent:
-    def __init__(self):
+    def __init__(self, tracker=None):
+        self.tracker = tracker
         self.key = os.getenv("AUDIT_CODEAGENT_KEY", "")
         if not self.key.isascii() or not self.key.isprintable() or len(self.key.strip()) < 32:
             raise ReviewError("CodeAgent 桥接密钥无效，至少需要 32 个 ASCII 字符。")
@@ -45,7 +46,7 @@ class CodeAgent:
             conn.request(method, path, body, {"Content-Type": "application/json",
                                              "Authorization": "Bearer " + self.key})
             response = conn.getresponse()
-            content = json.loads(response.read(128001))
+            content = json.loads(response.read(128001 + 1024 * 1024))
             if not isinstance(content, dict):
                 raise ValueError
             if response.status != 200 and not (path.startswith("/cancel/") and response.status == 202):
@@ -72,6 +73,9 @@ class CodeAgent:
         seconds = min(int(timeout), 600)
         attempt = uuid4().hex
         body = {"attempt": attempt, "payload": json.loads(payload), "timeout": seconds}
+        data = {}
+        if self.tracker:
+            self.tracker.begin(attempt, self.request)
         try:
             data = self.request("POST", "/invoke", body, seconds + 10)
         except ReviewError as exc:
@@ -81,6 +85,9 @@ class CodeAgent:
                 except ReviewError:
                     pass
             raise
+        finally:
+            if self.tracker:
+                self.tracker.finish(data.get("activity"))
         calls = data.get("calls")
         if not isinstance(calls, list) or not 1 <= len(calls) <= 2:
             raise ReviewError("CodeAgent · contract_metrics")

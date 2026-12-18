@@ -6,6 +6,7 @@ import os
 import shutil
 import sqlite3
 import tempfile
+import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, closing
@@ -19,13 +20,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StrictBool
 from starlette.concurrency import run_in_threadpool
 
-from . import dashboard, review, threat
+from . import activity, dashboard, review, threat
 from .archive import ARCHIVE_SUFFIXES, REPORT_FILES, REPORT_LIMIT, UPLOAD_LIMIT, ArchiveError, report_files, unpack
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(os.getenv("AUDIT_DATA_DIR", ROOT / ".audit-data")).resolve()
 WEB = ROOT / "frontend/dist"
 RETENTION_DAYS = int(os.getenv("AUDIT_RETENTION_DAYS", "7"))
+_trackers: dict[str, activity.Tracker] = {}
 if RETENTION_DAYS < 0:
     raise ValueError("AUDIT_RETENTION_DAYS must be non-negative")
 PHASES = ("架构与范围", "覆盖与规范", "候选复核", "结果整理", "记录复核", "报告交付")
@@ -65,7 +67,8 @@ async def lifespan(app: FastAPI):
         """)
 
         columns = {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}
-        for column in ("mode TEXT", "phase INTEGER", "result_sha TEXT"):
+        for column in ("mode TEXT", "phase INTEGER", "result_sha TEXT", "agent_activity TEXT",
+                       "run_started_ms INTEGER", "run_elapsed_ms INTEGER"):
             if column.split()[0] not in columns:
                 db.execute("ALTER TABLE jobs ADD COLUMN " + column)
         dashboard.initialize(db)
@@ -115,6 +118,8 @@ def get_job(key: str, db=None) -> dict:
     if row is None:
         raise HTTPException(404, "找不到任务或已过期。")
     job = dict(row)
+    if job["agent_activity"]:
+        job["agent_activity"] = json.loads(job["agent_activity"])
     if job["report"]:
         job["report"] = json.loads(job["report"])
     return job
@@ -177,21 +182,31 @@ def register(folder: Path, name: str, size: int, sha: str, mode: str, profile: s
 
 
 def execute_controls(key: str, workspace: Path, name: str):
+    started = time.monotonic()
+    tracker = _trackers[key] = activity.Tracker()
+
+    def stats():
+        summary = tracker.summary()
+        return (json.dumps(summary) if summary else None, review.elapsed_ms(started))
+
     def update(stage):
         with connection() as db, db:
             db.execute("UPDATE jobs SET status='running', stage=? WHERE id=?", (stage, key))
 
     def publish(snapshot):
         with connection() as db, db:
-            db.execute("UPDATE jobs SET report=? WHERE id=? AND status='running'",
-                       (json.dumps(snapshot, ensure_ascii=False), key))
+            db.execute("UPDATE jobs SET report=?,agent_activity=? WHERE id=? AND status='running'",
+                       (json.dumps(snapshot, ensure_ascii=False), stats()[0], key))
 
     try:
-        result = review.review(workspace, name, update, publish=publish)
+        with connection() as db, db:
+            db.execute("UPDATE jobs SET run_started_ms=? WHERE id=?", (time.time_ns() // 1_000_000, key))
+        result = review.review(workspace, name, update, publish=publish, tracker=tracker)
         partial = result["gaps"] or result["status_counts"].get("INSUFFICIENT_EVIDENCE")
         with connection() as db, db:
-            db.execute("UPDATE jobs SET status=?,stage='报告已生成',report=? WHERE id=?",
-                       ("partial" if partial else "completed", json.dumps(result, ensure_ascii=False), key))
+            db.execute("""UPDATE jobs SET status=?,stage='报告已生成',report=?,agent_activity=?,
+                          run_elapsed_ms=? WHERE id=?""",
+                       ("partial" if partial else "completed", json.dumps(result, ensure_ascii=False), *stats(), key))
             dashboard.record(db, key, result)
         return
     except (ArchiveError, review.ReviewError) as exc:
@@ -200,9 +215,11 @@ def execute_controls(key: str, workspace: Path, name: str):
         logging.getLogger(__name__).exception("CodeAgent task %s failed", key)
         reason = "规范审查发生内部错误。"
     finally:
+        _trackers.pop(key, None)
         shutil.rmtree(workspace, ignore_errors=True)
     with connection() as db, db:
-        db.execute("UPDATE jobs SET status='failed',stage='审查失败',error=? WHERE id=?", (reason, key))
+        db.execute("""UPDATE jobs SET status='failed',stage='审查失败',error=?,agent_activity=?,
+                      run_elapsed_ms=? WHERE id=?""", (reason, *stats(), key))
 
 
 def enqueue_controls(folder: Path, name: str, size: int, sha: str):
@@ -417,7 +434,44 @@ async def import_report(request: Request, response: Response, filename: str = Qu
 
 @app.get("/api/audits/{job_id}")
 def status(job_id: UUID):
-    return get_job(str(job_id))
+    job = get_job(str(job_id))
+    tracker = _trackers.get(job["id"])
+    if tracker and job["status"] == "running":
+        job["agent_activity"] = tracker.summary(live=True) or job["agent_activity"]
+        job["run_elapsed_ms"] = max(0, time.time_ns() // 1_000_000 - job["run_started_ms"])
+    return job
+
+
+def save_activity(job_id, summary):
+    with connection() as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        job = get_job(str(job_id), db)
+        if job["mode"] != "audit" or (job["agent_activity"] or {}).get("source") == "bridge":
+            raise HTTPException(409, "仅支持为没有自动统计的审计任务补录数据。")
+        db.execute("UPDATE jobs SET agent_activity=? WHERE id=?",
+                   (json.dumps(summary) if summary else None, job["id"]))
+        return get_job(job["id"], db)
+
+
+@app.put("/api/audits/{job_id}/activity")
+async def import_activity(job_id: UUID, request: Request):
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "text/plain":
+        raise HTTPException(415, "请使用 text/plain 提交脱敏统计行。")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > activity.LIMIT:
+            raise HTTPException(413, "运行统计不得超过 256 KiB。")
+        body.extend(chunk)
+    try:
+        summary = activity.parse_summary(body.decode())
+    except ValueError:
+        raise HTTPException(422, "运行统计格式有误，请检查委派编号、角色和活动时间。") from None
+    return await run_in_threadpool(save_activity, job_id, summary)
+
+
+@app.delete("/api/audits/{job_id}/activity")
+def remove_activity(job_id: UUID):
+    return save_activity(job_id, None)
 
 
 class Confirmation(BaseModel):

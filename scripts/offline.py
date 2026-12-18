@@ -23,7 +23,7 @@ DEPLOY = ROOT / "deploy/codeagent"
 CONFIG = ROOT / "deploy.local.json"
 BUNDLE = "sec-agent-codeagent"
 BACKEND = ("__init__", "archive", "contracts", "dashboard", "main", "sixphase", "threat",
-           "codeagent", "policy", "review", "skill")
+           "codeagent", "policy", "review", "skill", "activity")
 
 
 def sha256(path: Path):
@@ -137,7 +137,7 @@ def pack():
     with tempfile.TemporaryDirectory(dir=WORK) as temp:
         bundle = assemble(Path(temp), windows=False)
         (bundle / "cli/ca_bridge").mkdir(parents=True)
-        for name in ("__init__.py", "cli.py", "server.py"):
+        for name in ("__init__.py", "cli.py", "server.py", "telemetry.py"):
             shutil.copyfile(ROOT / "ca_bridge" / name, bundle / "cli/ca_bridge" / name)
         for name, relative in (("run.sh", "run.sh"), ("README.md", "README.md"), ("launcher.py", "app/launcher.py")):
             (bundle / relative).write_bytes((DEPLOY / name).read_bytes().replace(b"\r\n", b"\n"))

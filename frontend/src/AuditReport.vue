@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import ControlsReport from './ControlsReport.vue'
+import AgentActivity from './AgentActivity.vue'
 import ImportedReport from './ImportedReport.vue'
 import { renderArchitecture } from './architecture'
 import {
@@ -17,7 +18,7 @@ const path = computed(() => '/api/audits/' + props.current.id)
 const example = computed(() => props.current.id === 'example')
 const threat = computed(() => props.current.mode === 'threat')
 const agent = computed(() => props.current.mode === 'codeagent')
-const active = computed(() => agent.value && ['queued','running'].includes(props.current.status))
+const active = computed(() => ['queued','running'].includes(props.current.status))
 const working = ref(false)
 const failure = ref('')
 const documentText = ref(threat.value ? report.value.content : '')
@@ -88,6 +89,8 @@ function remove() {
       </div>
     </div>
     <p v-if="failure" class="notice" role="alert">{{ failure }}</p>
+    <AgentActivity v-if="!threat && !example" :job="current" :request="request" :disabled="saving || working"
+      @updated="$emit('updated', $event)"/>
     <section v-if="threat" class="panel coverage">
       <div class="section-bar">
         <h2>THREAT-MODEL.md <small>v{{ report.revision }}</small></h2>

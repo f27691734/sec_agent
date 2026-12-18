@@ -192,7 +192,7 @@ def release(proc):
     proc.wait(timeout=2)
 
 
-def invoke(binary, partial, cwd, prompt, cancel, progress, *, resume=None, timeout=600, idle=480):
+def invoke(binary, partial, cwd, prompt, cancel, progress, *, resume=None, timeout=600, idle=480, monitor=None):
     data = prompt.encode()
     if len(data) > 64000:
         raise Failure("prompt_limit")
@@ -239,9 +239,13 @@ def invoke(binary, partial, cwd, prompt, cancel, progress, *, resume=None, timeo
                             raise Failure("line_limit")
                         for line in lines:
                             stream.feed(line)
+                        if monitor and stream.initialized:
+                            monitor.bind(stream.session)
                         progress(dict(stream.stats))
                 if buffer:
                     stream.feed(buffer)
+                if monitor and stream.initialized:
+                    monitor.bind(stream.session)
                 return stream.finish(proc.returncode, hint)
             finally:
                 release(proc)

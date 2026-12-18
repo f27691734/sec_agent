@@ -70,7 +70,7 @@ def source_units(plan: dict) -> list[dict]:
 
 def review(
     workspace: Path, name: str, update: Callable[[str], None],
-    *, publish: Callable[[dict], None] | None = None,
+    *, publish: Callable[[dict], None] | None = None, tracker=None,
 ) -> dict:
     check_runtime()
     started = time.monotonic()
@@ -84,7 +84,7 @@ def review(
     fingerprint = hashlib.sha256(json.dumps(definitions, sort_keys=True).encode()).hexdigest()
     agent_dir = workspace / "agent"
     skill = install_skill(agent_dir)
-    runtime = CodeAgent()
+    runtime = CodeAgent(tracker)
     update("Cloudflare 划分源码单元并选择规范")
     plan = plan_units(source, skill, controls)
     units = source_units(plan)

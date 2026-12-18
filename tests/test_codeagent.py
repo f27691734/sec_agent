@@ -72,6 +72,19 @@ class CodeAgentFlow(unittest.TestCase):
         self.addCleanup(httpd.shutdown)
 
     def test_upload_resume_and_report_with_no_opencode(self):
+        # The fixture emits a valid session ID. Model the associated log on disk.
+        class FixtureActivity(server.SessionActivity):
+            def bind(inner, sid):
+                super().bind(sid)
+                parent = self.root / ".cac/projects" / (sid + ".jsonl")
+                if not parent.exists():
+                    parent.parent.mkdir(exist_ok=True)
+                    parent.write_text(json.dumps({"type": "assistant", "timestamp": 120, "message": {
+                        "content": [{"type": "tool_use", "name": "Agent", "id": "private-id",
+                                     "input": {"subagent_type": "Explore"}}]}}) + "\n" +
+                        json.dumps({"type": "progress", "parentToolUseID": "private-id", "data": {
+                            "type": "agent_progress", "agentId": "private-agent"}}) + "\n")
+        self.enterContext(patch.object(server, "SessionActivity", lambda: FixtureActivity(self.root)))
         archive = io.BytesIO()
         with ZipFile(archive, "w") as package:
             package.writestr("sample.py", 'DOCUMENT = "CORRECTION_SAMPLE"')
@@ -86,6 +99,11 @@ class CodeAgentFlow(unittest.TestCase):
                     break
                 time.sleep(0.04)
             self.assertEqual(job["status"], "completed", job)
+            self.assertGreater(job["run_elapsed_ms"], 0)
+            self.assertEqual(job["agent_activity"]["distinct"], 1)
+            self.assertEqual(job["agent_activity"]["parents"], 1)
+            self.assertEqual(job["agent_activity"]["source"], "bridge")
+            self.assertEqual(client.delete(url + "/activity").status_code, 409)
             report = job["report"]
             self.assertEqual(report["model"], "fixture/policy")
             self.assertEqual(report["skill"]["mode"], "planner-only")
@@ -95,7 +113,8 @@ class CodeAgentFlow(unittest.TestCase):
             self.assertEqual(unit["calls"][0]["usage"], {"input_tokens": 8, "output_tokens": 3})
             self.assertIn("CodeAgent 文本模式", client.get(url + "/report").text)
             exported = client.get(url + "/report?format=json").text
-            for private in ("session_id", "private-text", "CORRECTION_SAMPLE", "not-a-final-answer"):
+            for private in ("session_id", "private-text", "CORRECTION_SAMPLE", "not-a-final-answer",
+                            "private-id", "private-agent"):
                 self.assertNotIn(private, exported)
 
     def test_confirm_export_and_recover_historical_report(self):
