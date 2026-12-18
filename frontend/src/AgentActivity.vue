@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { Activity, ChevronDown, ClipboardPaste, X } from 'lucide-vue-next'
+import TaskProgress from './TaskProgress.vue'
 
 const props = defineProps({ job: Object, request: Function, disabled: Boolean })
 const emit = defineEmits(['updated'])
@@ -102,6 +103,7 @@ async function submit(clear = false) {
       </button>
       <span v-if="elapsed != null" class="runtime">任务用时　<strong>{{ duration(elapsed) }}</strong></span>
     </div>
+    <TaskProgress v-if="running" :job="job"/>
     <template v-if="stats">
       <div class="numbers">
         <div><span>已关联子 Agent</span><strong>{{ stats.distinct }}</strong></div>

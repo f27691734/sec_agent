@@ -7,6 +7,7 @@ import {
 import AuditReport from './AuditReport.vue'
 import Overview from './Overview.vue'
 import ImportDialog from './ImportDialog.vue'
+import TaskProgress from './TaskProgress.vue'
 
 const offlinePackage = import.meta.env.VITE_CODEAGENT_BUNDLE
 const scanModes = {
@@ -419,7 +420,10 @@ onUnmounted(() => {
                 <strong :title="job.name">{{ job.name }}</strong>
                 <small><template v-if="job.source">导入 · </template>{{ size(job.bytes) }}<template v-if="job.mode === 'threat'"> · 威胁建模</template><template v-else-if="job.mode === 'codeagent'"> · CodeAgent 规范审查</template><template v-else-if="scanModes[job.scan_mode]"> · {{ scanModes[job.scan_mode].label }}</template></small>
               </span></span>
-              <span><span :class="['badge', job.status]">{{ labels[job.status] }}</span></span>
+              <span>
+                <TaskProgress v-if="job.status === 'running'" :job="job" compact/>
+                <span v-else :class="['badge', job.status]">{{ labels[job.status] }}</span>
+              </span>
               <span data-title="文件">{{ job.files?.toLocaleString() ?? '—' }}</span>
               <span data-title="行数">{{ job.lines?.toLocaleString() ?? '—' }}</span>
               <span data-title="发现" :class="{highlight:job.found}">{{ job.found ?? '—' }}</span>
