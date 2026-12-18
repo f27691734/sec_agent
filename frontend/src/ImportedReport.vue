@@ -1,6 +1,7 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import Architecture from './Architecture.vue'
+import { useFinding, useNavigation } from './navigation.js'
 import { ArrowDownToLine, BadgeCheck, ChevronRight, RotateCcw } from 'lucide-vue-next'
 
 const props = defineProps({ report: Object, jobId: String, saving: Boolean, error: String })
@@ -9,10 +10,11 @@ const metadata = computed(() => props.report.metadata)
 const summary = computed(() => props.report.summary)
 const coverage = computed(() => props.report.coverage)
 const standards = computed(() => props.report.standards)
-const tab = ref('issues')
 const tabs = { issues: '安全问题', standards: '企业规范', architecture: '架构分析', coverage: '覆盖与原件' }
-const keyword = ref('')
-const confidence = ref('')
+const { route, follow, sectionUrl, field } = useNavigation()
+const tab = computed(() => Object.hasOwn(tabs, route.value.section) ? route.value.section : 'issues')
+const keyword = field('q', '', null, { finding: null })
+const confidence = field('confidence', '', ['high', 'medium', 'low'], { finding: null })
 const ruleNames = {
   __proto__: null,
   'SC-ORG-01': '敏感信息禁止打印', 'SC-ORG-02': '敏感信息禁止明文存储',
@@ -21,7 +23,7 @@ const ruleNames = {
   'SC-ORG-07': '禁止私有加解密算法', 'SC-ORG-08': '禁止不安全算法和参数',
   'SC-ORG-09': '禁止不安全协议', 'SC-ORG-10': '日志中的个人信息必须脱敏',
 }
-const rule = ref('')
+const rule = field('rule')
 const issues = computed(() => (standards.value?.issues ?? []).filter(i => !rule.value || i.rule === rule.value))
 watch(rule, () => { issueLimit.value = 30 })
 function matches(item) {
@@ -36,9 +38,9 @@ const states = { planned: '计划中', in_progress: '进行中', covered: '已�
   blocked: '受阻', deferred: '延期', out_of_scope: '范围外', not_applicable: '不适用' }
 const decisions = { pass: '通过', fail: '不符合', uncertain: '不确定', not_applicable: '不适用', pending: '待处理' }
 const traceKinds = { entrypoint: '入口', propagation: '传递', sink: '终点' }
-const selected = ref('all')
-const level = ref('')
-const expanded = ref(null)
+const selected = field('verdict', 'all', Object.keys(verdicts), { finding: null })
+const level = field('level', '', Object.keys(severity), { finding: null })
+const expanded = useFinding()
 const limit = ref(50)
 const issueLimit = ref(30)
 const unitLimit = ref(50)
@@ -47,7 +49,13 @@ const visible = computed(() => props.report.findings.map((item, index) => ({ ite
   .filter(({ item }) => (selected.value === 'all' || selected.value === item.verdict)
     && (!level.value || item.severity?.overall_severity === level.value)
     && (!confidence.value || item.confidence?.score === confidence.value) && matches(item)))
-watch([selected, level, keyword, confidence], () => { expanded.value = null; limit.value = 50 })
+watch([selected, level, keyword, confidence], () => { limit.value = 50 })
+watch(expanded, index => {
+  if (index != null) limit.value = Math.max(limit.value, visible.value.findIndex(row => row.index === index) + 1)
+}, { immediate: true })
+onMounted(() => {
+  if (expanded.value != null) document.querySelector('.finding-title[aria-expanded="true"]')?.scrollIntoView({ block: 'nearest' })
+})
 function select(key) {
   level.value = ''
   confidence.value = ''
@@ -58,9 +66,10 @@ const confirmed = item => item.review_status === 'confirmed'
 
 <template>
   <nav class="report-tabs" aria-label="报告内容">
-    <button v-for="(label, key) in tabs" :key="key" :aria-pressed="tab === key" @click="tab = key">
+    <a v-for="(label, key) in tabs" :key="key" :aria-current="tab === key ? 'page' : null"
+      :href="sectionUrl(key)" @click="follow">
       {{ label }}
-    </button>
+    </a>
   </nav>
   <p v-if="report.partial_reasons.length" class="summary-warning">{{ report.partial_reasons.join(' · ') }}</p>
   <template v-if="tab === 'architecture'">
@@ -215,9 +224,9 @@ const confirmed = item => item.review_status === 'confirmed'
 .panel-heading {justify-content:space-between;flex-wrap:wrap}
 .coverage {overflow-wrap:anywhere}
 .report-tabs,.query,.section-bar {display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:16px}
-.report-tabs button {background:none;border:0;padding:9px 15px;border-radius:10px;color:var(--soft);font-weight:550}
-.report-tabs button:hover {background:var(--hover)}
-.report-tabs [aria-pressed=true],.report-tabs [aria-pressed=true]:hover {background:var(--accent);color:var(--ink)}
+.report-tabs a {padding:9px 15px;border-radius:10px;color:var(--soft);font-weight:550}
+.report-tabs a:hover {background:var(--hover)}
+.report-tabs [aria-current],.report-tabs [aria-current]:hover {background:var(--accent);color:var(--ink)}
 .summary-warning {color:var(--amber);margin:0 0 16px;font-size:13px}
 .query {margin-top:16px;font-size:13px}
 .query input {flex:1 1 230px}

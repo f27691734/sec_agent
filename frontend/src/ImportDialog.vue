@@ -31,7 +31,7 @@ function open(job = null) {
   visible.value = true
   dialog.value.showModal()
 }
-defineExpose({ open })
+defineExpose({ open, busy, close: () => dialog.value.close() })
 
 function pick(event) {
   choose(Array.from(event.target.files))

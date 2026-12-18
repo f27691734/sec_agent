@@ -4,6 +4,7 @@ import ControlsReport from './ControlsReport.vue'
 import AgentActivity from './AgentActivity.vue'
 import ImportedReport from './ImportedReport.vue'
 import { renderArchitecture } from './architecture'
+import { useNavigation } from './navigation.js'
 import {
   Activity, ArrowDownToLine, ArrowLeft, Check, CircleAlert, FileArchive, FileInput, Trash2,
 } from 'lucide-vue-next'
@@ -22,13 +23,16 @@ const active = computed(() => ['queued','running'].includes(props.current.status
 const working = ref(false)
 const failure = ref('')
 const documentText = ref(threat.value ? report.value.content : '')
-const preview = ref(false)
-const original = ref(false)
+const { route, setSection } = useNavigation()
+const preview = computed(() => route.value.section === 'preview')
+const original = computed(() => route.value.section === 'original' && !!report.value?.original)
+const activityView = ref()
 const dirty = computed(() => threat.value && documentText.value !== report.value.content)
 const rendered = computed(() => renderArchitecture(original.value ? report.value.original : documentText.value).html)
 
 function canLeave() {
-  return !working.value && (!dirty.value || window.confirm('尚有未保存的编辑，确定离开？'))
+  return !working.value && !activityView.value?.saving &&
+    (!dirty.value || window.confirm('尚有未保存的编辑，确定离开？'))
 }
 defineExpose({ canLeave })
 function warn(event) {
@@ -50,7 +54,7 @@ async function update(suffix, options) {
       emit('deleted')
     } else {
       emit('updated', data)
-      preview.value = data.status === 'completed'
+      if (threat.value) setSection(data.status === 'completed' ? 'preview' : '', true)
     }
   } catch (err) {
     failure.value = err.message
@@ -89,14 +93,14 @@ function remove() {
       </div>
     </div>
     <p v-if="failure" class="notice" role="alert">{{ failure }}</p>
-    <AgentActivity v-if="!threat && !example" :job="current" :request="request" :disabled="saving || working"
+    <AgentActivity v-if="!threat && !example" ref="activityView" :job="current" :request="request" :disabled="saving || working"
       @updated="$emit('updated', $event)"/>
     <section v-if="threat" class="panel coverage">
       <div class="section-bar">
         <h2>THREAT-MODEL.md <small>v{{ report.revision }}</small></h2>
         <div class="row">
-          <button v-if="report.original" class="small-link" @click="original = !original">{{ original ? '返回工作副本' : '查看原件' }}</button>
-          <button v-if="!original" class="small-link" @click="preview = !preview">{{ preview ? '编辑' : '预览' }}</button>
+          <button v-if="report.original" class="small-link" @click="setSection(original ? '' : 'original')">{{ original ? '返回工作副本' : '查看原件' }}</button>
+          <button v-if="!original" class="small-link" @click="setSection(preview ? '' : 'preview')">{{ preview ? '编辑' : '预览' }}</button>
           <a v-if="!dirty && !original" class="button secondary" :href="path + '/report'"><ArrowDownToLine :size="15"/>下载模型</a>
         </div>
       </div>

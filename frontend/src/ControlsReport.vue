@@ -1,11 +1,12 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
+import { useFinding, useNavigation } from './navigation.js'
 import { BadgeCheck, Check, ChevronRight, CircleAlert, RotateCcw } from 'lucide-vue-next'
 
 const props = defineProps({ current: Object, saving: Boolean, error: String })
 defineEmits(['confirm'])
-const filter = ref('all')
-const expanded = ref(null)
+const { field } = useNavigation()
+const expanded = useFinding()
 const verdicts = {
   VIOLATION: '疑似不符合', COMPLIANT: '符合',
   INSUFFICIENT_EVIDENCE: '证据不足', NOT_APPLICABLE: '不适用',
@@ -16,6 +17,7 @@ const levels = [
   { key: 'medium', label: '中危' }, { key: 'low', label: '低危' },
 ]
 const filters = [{ key: 'all', label: '全部' }, ...levels]
+const filter = field('level', 'all', filters.map(level => level.key), { finding: null })
 
 const report = computed(() => props.current.report)
 const findings = computed(() => report.value?.findings || [])
@@ -32,7 +34,6 @@ function isConfirmed(item) {
 }
 function toggleFilter(key) {
   filter.value = filter.value === key ? 'all' : key
-  expanded.value = null
 }
 </script>
 

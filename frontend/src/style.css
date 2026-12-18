@@ -56,7 +56,7 @@ h1 {font-size:25px;letter-spacing:-.02em}
 h2 {font-size:19px}
 code {font-family:"SFMono-Regular",Consolas,monospace;font-size:12px;overflow-wrap:anywhere}
 .container {width:min(1080px, calc(100% - 96px));margin:0 auto}
-.row,.brand,.topbar nav,.topbar nav button,.toolbar,.topbar-inner,.service,.button,.small-link,.page-title,
+.row,.brand,.topbar nav,.topbar nav a,.toolbar,.topbar-inner,.service,.button,.small-link,.page-title,
 .section-bar,.panel-heading,.badge,.decision,.metric-label {display:flex;align-items:center}
 .row {gap:9px}
 .muted,.updated,.panel-heading p,.page-title p {color:var(--muted)}
@@ -64,9 +64,9 @@ code {font-family:"SFMono-Regular",Consolas,monospace;font-size:12px;overflow-wr
 .topbar-inner {height:68px}
 .brand {font:600 21px "Segoe UI",Arial,sans-serif;letter-spacing:-.8px;gap:10px;white-space:nowrap;color:var(--accent)}
 .topbar nav {height:100%;margin-left:56px;gap:32px}
-.topbar nav button {color:var(--muted);position:relative;height:100%;font-size:14px;font-weight:500}
-.topbar nav button:hover,.service:hover,.small-link:hover {color:var(--accent)}
-.topbar nav button::after {
+.topbar nav a {color:var(--muted);position:relative;height:100%;font-size:14px;font-weight:500}
+.topbar nav a:hover,.service:hover,.small-link:hover {color:var(--accent)}
+.topbar nav a::after {
   content:"";position:absolute;bottom:-1px;left:0;right:0;height:2px;
   background:var(--accent);transform:scaleX(0);transition:transform .18s;
 }
@@ -287,7 +287,7 @@ dialog::backdrop {background:#201f1b45;backdrop-filter:blur(2px)}
   main {padding:26px 0 36px}
   .topbar-inner {flex-wrap:wrap;height:auto;padding-top:12px;row-gap:6px}
   .topbar nav {order:3;width:100%;margin:0;height:42px;gap:24px}
-  .topbar nav button {font-size:13px}
+  .topbar nav a {font-size:13px}
   .section-bar {margin-bottom:14px}
   .metrics {grid-template-columns:repeat(2,minmax(0,1fr));padding:0}
   .metric {padding:18px 22px}

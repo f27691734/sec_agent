@@ -1,5 +1,6 @@
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { useNavigation } from './navigation.js'
 import { ArrowDownToLine } from 'lucide-vue-next'
 import { renderArchitecture } from './architecture'
 
@@ -10,7 +11,9 @@ const controller = new AbortController()
 const page = ref(null)
 const error = ref('')
 const raw = ref('')
-const source = ref(false)
+const { field } = useNavigation()
+const format = field('format', '', ['source'])
+const source = computed(() => format.value === 'source')
 function jump(id) {
   document.getElementById(id)?.scrollIntoView({ block: 'start' })
 }
@@ -36,7 +39,7 @@ onUnmounted(() => controller.abort())
     <div class="section-bar">
       <h2>架构分析</h2>
       <div class="row">
-        <button v-if="page" class="small-link" @click="source = !source">{{ source ? '预览' : '原文' }}</button>
+        <button v-if="page" class="small-link" @click="format = source ? '' : 'source'">{{ source ? '预览' : '原文' }}</button>
         <a class="small-link" :href="url + '/artifacts/' + filename"><ArrowDownToLine :size="15"/> {{ filename }}</a>
       </div>
     </div>

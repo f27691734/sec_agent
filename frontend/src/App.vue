@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch, watchEffect } from 'vue'
 import {
   ArrowDownToLine, ArrowRight, ArrowUpRight, Bot, Check, ChevronRight, CircleAlert, CircleHelp,
   FileArchive, FileInput, Github, Inbox, Layers, ListChecks, LoaderCircle, Moon, Plus, Radar, Search, Sun, Upload, X, Zap,
@@ -8,6 +8,7 @@ import AuditReport from './AuditReport.vue'
 import Overview from './Overview.vue'
 import ImportDialog from './ImportDialog.vue'
 import TaskProgress from './TaskProgress.vue'
+import { createNavigation, dashboardUrl, historyUrl, taskUrl } from './navigation.js'
 
 const offlinePackage = import.meta.env.VITE_CODEAGENT_BUNDLE
 const scanModes = {
@@ -16,7 +17,6 @@ const scanModes = {
   quick: { label: '快速审计', icon: Zap },
   threat: { label: '威胁建模', icon: Radar },
 }
-const scanMode = ref('standard')
 const fileInput = ref()
 const selectedFile = ref(null)
 const dragging = ref(false)
@@ -25,9 +25,6 @@ const error = ref('')
 const jobs = ref([])
 const health = ref(null)
 const current = ref(null)
-const agentSelected = computed(() => scanMode.value === 'codeagent')
-const agentBlocked = computed(() => agentSelected.value && !health.value?.codeagent?.ready)
-const page = ref('upload')
 
 const totals = ref(null)
 const updated = ref('')
@@ -39,10 +36,7 @@ const importDialog = ref()
 const reportView = ref()
 const dialogType = ref('')
 const dark = ref(document.documentElement.dataset.theme === 'dark')
-const search = ref('')
-const status = ref('all')
 const toast = ref('')
-let previous = 'upload'
 let refreshId = 0
 let timer
 let hideToast
@@ -68,6 +62,15 @@ const example = {
   },
 }
 
+const { route, go, follow, back, field } = createNavigation(() =>
+  !submitting.value && !saving.value && !importDialog.value?.busy &&
+  (!current.value || reportView.value?.canLeave() !== false))
+const page = computed(() => route.value.page)
+const scanMode = field('mode', 'standard', [...Object.keys(scanModes), 'codeagent'])
+const agentSelected = computed(() => scanMode.value === 'codeagent')
+const agentBlocked = computed(() => agentSelected.value && !health.value?.codeagent?.ready)
+const search = field('q')
+const status = field('status', 'all', Object.keys(labels))
 const retention = computed(() => health.value?.retention_days == null ? '' :
   health.value.retention_days ? '记录保留 ' + health.value.retention_days + ' 天' : '记录保留至手动删除')
 const dashboard = computed(() => page.value === 'upload')
@@ -171,9 +174,9 @@ async function submit() {
       headers: { 'Content-Type': 'application/octet-stream' },
       body: selectedFile.value,
     })
-    show(job)
     selectedFile.value = null
     scanMode.value = 'standard'
+    show(job)
     await refresh()
   } catch (cause) {
     error.value = cause.message
@@ -183,31 +186,51 @@ async function submit() {
 }
 
 
-function navigate(destination) {
-  if (destination !== 'report') {
-    if (submitting.value || saving.value) return
-    if (current.value && reportView.value?.canLeave() === false) return
-    current.value = null
-  }
-  page.value = destination
+let pendingDetail
+async function loadPage() {
+  pendingDetail?.abort()
   error.value = ''
   dragging.value = false
+  dialog.value?.close()
+  importDialog.value?.close()
   window.scrollTo(0, 0)
+  const { id } = route.value
+  if (id && id === current.value?.id) return
+  current.value = null
+  if (!id) return
+  if (id === 'example') {
+    current.value = example
+    return
+  }
+  const controller = new AbortController()
+  pendingDetail = controller
+  try {
+    const job = await request('/api/audits/' + encodeURIComponent(id), { signal: controller.signal })
+    if (!controller.signal.aborted) current.value = job
+  } catch (cause) {
+    if (!controller.signal.aborted) error.value = cause.message || '无法读取任务，请稍后重试。'
+  }
 }
+watch([page, () => route.value.id], loadPage, { immediate: true, flush: 'sync' })
+watchEffect(() => {
+  const title = { upload: '审计看板', history: '审计记录', report: current.value?.name || '任务详情',
+    missing: '页面不存在' }
+  document.title = title[page.value] + ' · Sec Agent'
+})
+
 function show(job) {
-  if (page.value !== 'report') previous = page.value === 'history' ? 'history' : 'upload'
   current.value = job
-  navigate('report')
+  go(taskUrl(job.id), { force: true })
 }
 
 async function updatedJob(job) {
+  if (route.value.id !== job.id) return
   current.value = job
   await refresh(true, true)
 }
 
 async function deleted() {
-  current.value = null
-  navigate(previous)
+  back(true)
   await refresh(true, true)
   notify('任务已删除')
 }
@@ -216,16 +239,6 @@ async function imported(job) {
   show(job)
   await refresh(true, true)
   notify(job.duplicate ? '已打开相同报告，未重复计数' : '报告已导入')
-}
-
-async function openJob(job) {
-  try {
-    const origin = page.value
-    const detail = await request('/api/audits/' + job.id)
-    if (origin === page.value) show(detail)
-  } catch (cause) {
-    error.value = cause.message
-  }
 }
 
 async function confirm(index, confirmed) {
@@ -275,6 +288,7 @@ onMounted(() => {
   }, 3500)
 })
 onUnmounted(() => {
+  pendingDetail?.abort()
   clearInterval(timer)
   clearTimeout(hideToast)
 })
@@ -283,7 +297,7 @@ onUnmounted(() => {
 <template>
   <header class="topbar">
     <div class="container topbar-inner">
-      <button class="brand" type="button" aria-label="Sec Agent 首页" @click="navigate('upload')">
+      <a class="brand" aria-label="Sec Agent 首页" :href="dashboardUrl" @click="follow">
         <svg viewBox="0 0 32 32" width="29" height="29" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true">
           <circle cx="16" cy="16" r="14"/>
           <g transform="rotate(-32 16 16)">
@@ -292,10 +306,10 @@ onUnmounted(() => {
           </g>
         </svg>
         Sec Agent
-      </button>
+      </a>
       <nav aria-label="主菜单">
-        <button :aria-current="dashboard ? 'page' : null" @click="navigate('upload')">审计看板</button>
-        <button :aria-current="!dashboard ? 'page' : null" @click="navigate('history')">审计记录</button>
+        <a :aria-current="dashboard ? 'page' : null" :href="dashboardUrl" @click="follow">审计看板</a>
+        <a :aria-current="!dashboard ? 'page' : null" :href="historyUrl" @click="follow">审计记录</a>
       </nav>
       <div class="toolbar">
         <button class="service" :title="serviceError || '查看服务状态'" @click="explain('help')">
@@ -317,7 +331,18 @@ onUnmounted(() => {
         :phases="health?.phases" :request="request" @import="importDialog.open(current)"
         @updated="updatedJob" @deleted="deleted"
         :scan-mode-label="scanModes[current.scan_mode]?.label"
-        :labels="labels" :saving="saving" :error="error" @back="navigate(previous)" @confirm="confirm"/>
+        :labels="labels" :saving="saving" :error="error" @back="back()" @confirm="confirm"/>
+      <section v-else-if="page === 'report' || page === 'missing'" class="panel empty" key="load">
+        <template v-if="page === 'missing' || error">
+          <CircleAlert :size="22"/>
+          <p role="alert">{{ page === 'missing' ? '页面不存在，请检查链接。' : error }}</p>
+          <div class="row">
+            <button class="small-link" @click="go(historyUrl, { replace: true })">查看审计记录</button>
+            <button v-if="page === 'report'" class="small-link" @click="loadPage()">重试</button>
+          </div>
+        </template>
+        <template v-else><LoaderCircle class="spinning" :size="20"/><span role="status">正在读取任务…</span></template>
+      </section>
       <div v-else :key="page">
         <template v-if="dashboard">
           <Overview :totals="totals" :updated="updated" :refreshing="refreshing" @refresh="refresh(true)" @explain="explain('metrics')"/>
@@ -364,7 +389,7 @@ onUnmounted(() => {
               <p v-else id="scan-mode-note">{{ scanMode === 'threat' ? '打开已有威胁模型，或根据项目文件清单生成草稿。' : '六阶段审计由你手动记录进度并提交报告。' }}</p>
               <div v-if="!selectedFile" class="row upload-actions">
                 <button class="button primary" @click="fileInput.click()"><Upload :size="16"/>上传源码包</button>
-                <button class="button secondary" @click="show(example)">示例报告<ArrowUpRight :size="16"/></button>
+                <a class="button secondary" :href="taskUrl('example')" @click="follow">示例报告<ArrowUpRight :size="16"/></a>
               </div>
               <div v-else class="row upload-actions">
                 <button class="button primary" :disabled="submitting || !health || !!serviceError || agentBlocked" @click="submit">
@@ -381,7 +406,7 @@ onUnmounted(() => {
           <div><h1>审计记录</h1><p>共 {{ jobs.length }} 条任务 · {{ retention }}</p></div>
           <div class="row">
             <button class="button secondary" @click="importDialog.open()"><FileInput :size="16"/>导入报告</button>
-            <button class="button primary" @click="navigate('upload')"><Plus :size="17"/>新建审计</button>
+            <a class="button primary" :href="dashboardUrl" @click="follow"><Plus :size="17"/>新建审计</a>
           </div>
         </div>
 
@@ -391,7 +416,7 @@ onUnmounted(() => {
             <div class="row">
               <button class="small-link" @click="importDialog.open()"><FileInput :size="15"/>导入报告</button>
               <span class="divider"></span>
-              <button class="small-link" @click="navigate('history')">查看全部 <ArrowRight :size="15"/></button>
+              <a class="small-link" :href="historyUrl" @click="follow">查看全部 <ArrowRight :size="15"/></a>
             </div>
           </div>
           <div v-else class="row history-tools">
@@ -415,7 +440,7 @@ onUnmounted(() => {
                 <span v-if="jobs.length">请尝试其他名称或状态。</span>
               </template>
             </div>
-            <button v-for="job in recent" :key="job.id" class="job-row job-grid" @click="openJob(job)">
+            <a v-for="job in recent" :key="job.id" class="job-row job-grid" :href="taskUrl(job.id)" @click="follow">
               <span class="row job-name"><FileArchive :size="19"/><span>
                 <strong :title="job.name">{{ job.name }}</strong>
                 <small><template v-if="job.source">导入 · </template>{{ size(job.bytes) }}<template v-if="job.mode === 'threat'"> · 威胁建模</template><template v-else-if="job.mode === 'codeagent'"> · CodeAgent 规范审查</template><template v-else-if="scanModes[job.scan_mode]"> · {{ scanModes[job.scan_mode].label }}</template></small>
@@ -430,7 +455,7 @@ onUnmounted(() => {
               <span data-title="确认">{{ job.confirmed ?? '—' }}</span>
               <span class="job-time">{{ time(job.created_at) }}</span>
               <ChevronRight class="chevron" :size="16"/>
-            </button>
+            </a>
           </div>
         </section>
       </div>

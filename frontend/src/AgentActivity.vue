@@ -1,7 +1,8 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { Activity, ChevronDown, ClipboardPaste, X } from 'lucide-vue-next'
 import TaskProgress from './TaskProgress.vue'
+import { useNavigation } from './navigation.js'
 
 const props = defineProps({ job: Object, request: Function, disabled: Boolean })
 const emit = defineEmits(['updated'])
@@ -9,20 +10,25 @@ const stats = computed(() => props.job.agent_activity)
 const elapsed = computed(() => props.job.run_elapsed_ms ?? props.job.report?.timings_ms?.total)
 const manual = computed(() => props.job.mode === 'audit' && stats.value?.source !== 'bridge')
 const running = computed(() => props.job.status === 'running')
-const open = ref(false)
-const tab = ref('agents')
-const page = ref(1)
+const { field, updateQuery } = useNavigation()
+const activity = field('activity', '', ['agents', 'calls'], { page: null })
+const open = computed(() => !!activity.value)
+const tab = computed(() => activity.value || 'agents')
 const pageSize = 100
 const records = computed(() => stats.value?.[tab.value] ?? [])
 const pages = computed(() => Math.ceil(records.value.length / pageSize))
+const requested = field('page', '1')
+const page = computed({
+  get: () => Math.max(1, Math.min(pages.value, Math.floor(Number(requested.value)) || 1)),
+  set: value => updateQuery({ page: value > 1 ? value : null }),
+})
 const rows = computed(() => records.value.slice((page.value - 1) * pageSize, page.value * pageSize))
 const peak = computed(() => new Set(stats.value?.peak_agents))
-watch(tab, () => { page.value = 1 })
-watch(pages, value => { page.value = Math.max(1, Math.min(page.value, value)) })
 const dialog = ref()
 const input = ref('')
 const error = ref('')
 const saving = ref(false)
+defineExpose({ saving })
 const day = 86400000
 
 function duration(ms) {
@@ -78,9 +84,7 @@ async function submit(clear = false) {
       { method: 'PUT', headers: { 'Content-Type': 'text/plain' }, body: safeRows(input.value) }
     const job = await props.request('/api/audits/' + props.job.id + '/activity', options)
     emit('updated', job)
-    tab.value = job.agent_activity?.distinct ? 'agents' : 'calls'
-    page.value = 1
-    open.value = !clear
+    activity.value = clear ? '' : job.agent_activity?.distinct ? 'agents' : 'calls'
     dialog.value.close()
   } catch (err) {
     error.value = err.message
@@ -119,7 +123,7 @@ async function submit(clear = false) {
           <span>已关联 · {{ stats.mapped }}/{{ stats.delegations }}</span>
           <span v-if="stats.files">{{ manual ? '近期日志' : '子会话日志' }} · {{ stats.files }} 份 / {{ (stats.bytes / 1048576).toFixed(2) }} MiB</span>
         </div>
-        <button v-if="stats.delegations" class="small-link" :aria-expanded="open" @click="open = !open">
+        <button v-if="stats.delegations" class="small-link" :aria-expanded="open" @click="activity = open ? '' : 'agents'">
           {{ open ? '收起明细' : '查看明细' }}<ChevronDown :size="15"/>
         </button>
       </div>
@@ -132,8 +136,8 @@ async function submit(clear = false) {
       <div v-if="open && stats.delegations" class="details">
         <div class="section-bar">
           <div class="row selector">
-            <button :aria-pressed="tab === 'agents'" @click="tab = 'agents'">活动时间线</button>
-            <button :aria-pressed="tab === 'calls'" @click="tab = 'calls'">委派记录</button>
+            <button :aria-pressed="tab === 'agents'" @click="activity = 'agents'">活动时间线</button>
+            <button :aria-pressed="tab === 'calls'" @click="activity = 'calls'">委派记录</button>
           </div>
           <span class="muted">{{ clock(stats.start_ms) }} – {{ clock(stats.end_ms) }} UTC</span>
         </div>
