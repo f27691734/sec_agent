@@ -102,6 +102,8 @@ python -X utf8 scripts\task_timing.py "http://服务器IP:8089/#/audits/任务ID
 
 - `created_to_start_ms` 是任务创建到开始执行的间隔，可能包括排队和准备工作。`run_elapsed_ms` 是服务记录的运行时长。
 - `child_spans.union_ms` 只计算一次相互重叠的首末回复区间。`before_first_ms`、`between_ms`、`after_last_ms` 分别统计这些区间之前、之间、之后的时长。没有子会话回复时主会话仍可能在处理工作。
+- 有委派时刻时，`child_spans.dispatch` 进一步拆分子会话之间的间隔。`between_pending_ms` 表示已记录委派、尚未看到对应首条回复的时段，重叠部分只计一次。`between_unattributed_ms` 是其余间隔。`longest_between_pending_ms` 是最长间隔中已有委派等待首次回复的部分。缺少时间或有多次委派的子会话记入 `excluded`。这些间隔可能包含主会话处理、工具操作或模型计算，不能直接当作排队或可节省的时间。
+- `dispatch.pending_outside_spans_ms` 包含首次回复前和中间间隔内已发出委派的时间。`dispatch.unattributed_ms` 是未观测到子会话或已知待回复委派的总时长，含开头和结尾。`longest_unattributed` 列出其中最长的四段，起止偏移量都是从任务开始运行算起的毫秒数，可以对照服务端计时。
 - `call_times` 只统计报告中存在的调用计时。调用可能重叠，累计值不能直接从任务总时长里扣除。首个文本事件也可能晚于模型开始推理的时间。缺失的计时显示为 `null` 或不列出。
 
 ## 威胁建模

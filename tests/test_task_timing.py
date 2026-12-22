@@ -8,6 +8,35 @@ from scripts import task_timing as timing
 
 
 class TimingTests(unittest.TestCase):
+    def test_overlap_excluded_from_dispatch_to_first_reply(self):
+        # Child spans [10, 20], [40, 45], [42, 50], [80, 95]. The first
+        # gap is covered by two overlapping starts, the second only in part.
+        rows = [(7, 10, 20), (15, 40, 45), (25, 42, 50), (71, 80, 95)]
+        agents = [dict(at=1000+a, first=1000+b, last=1000+c, calls=1) for a, b, c in rows]
+        result = timing.intervals(dict(source="bridge", agents=agents), 1000, 100)
+        dispatch = result["dispatch"]
+        self.assertEqual(dispatch["before_first_pending_ms"], 3)
+        self.assertEqual(dispatch["first_reply_ms"]["total"], 54)
+        self.assertEqual(dispatch["between_pending_ms"], 29)
+        self.assertEqual(dispatch["between_unattributed_ms"], 21)
+        self.assertEqual(dispatch["longest_between_pending_ms"], 9)
+        self.assertEqual(dispatch["pending_outside_spans_ms"], 32)
+        self.assertEqual(dispatch["unattributed_ms"], 33)
+        self.assertEqual(dispatch["longest_unattributed"][0],
+                         dict(start_offset_ms=50, end_offset_ms=71, duration_ms=21))
+        self.assertEqual(result["union_ms"] + dispatch["pending_outside_spans_ms"] +
+                         dispatch["unattributed_ms"], 100)
+        self.assertEqual(result["after_last_ms"], 5)
+
+    def test_unknown_start_is_not_a_zero_delay(self):
+        agents = [dict(at=10, first=1, last=10), dict(at=1, first=3, last=8, calls=2),
+                  dict(first=2, last=6), dict(at=5, first=5, last=5)]
+        result = timing.intervals(dict(source="bridge", agents=agents), 0, 12)
+        self.assertEqual(result["dispatch"]["excluded"], 3)
+        self.assertEqual(result["dispatch"]["first_reply_ms"]["samples"], 1)
+        self.assertEqual(result["dispatch"]["first_reply_ms"]["median"], 0)
+        self.assertIsNone(result["dispatch"]["longest_between_pending_ms"])
+
     def test_merge_intervals_not_sum_and_ignore_incomplete_data(self):
         spans = [(2, 12), (6, 8), (12, 15), (13, 17), (22, 25), (25, 25)]
         agents = [dict(first=1000+a, last=1000+b) for a, b in spans]
