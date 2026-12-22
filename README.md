@@ -89,6 +89,21 @@ A01 ? calls 1 events 8 start 09:00:10 end 09:01:10 span 60.0 s
 
 观测跨度从最早的委派或回复到最后一条记录。重叠峰值按每个子 Agent 的首末回复区间估算，包含中途等待时间。两个区间首尾相接不算重叠。只有一个时间点的记录不参与峰值计算。活动区间不能说明模型实际同时推理的数量。统计随任务保留和删除，已保存的统计随 JSON 报告导出。
 
+### 只读查看任务耗时
+
+在能访问内网服务的 Windows 电脑上，用任务详情页的完整地址替换占位符。命令只需 Python 标准库，可以直接读取已完成的任务，无需重新部署或重跑。
+
+```bat
+cd /d D:\secagent
+python -X utf8 scripts\task_timing.py "http://服务器IP:8089/#/audits/任务ID"
+```
+
+若只能通过 Linux 服务器本机访问，将 `task_timing.py` 放到服务器上，再执行 `docker exec -i secagent-ca-web python - 任务ID < task_timing.py`。脚本仅向指定服务发起一次任务详情 GET 请求。响应在本机内存中处理，输出不含任务编号、路径、日志或报告正文。
+
+- `created_to_start_ms` 是任务创建到开始执行的间隔，可能包括排队和准备工作。`run_elapsed_ms` 是服务记录的运行时长。
+- `child_spans.union_ms` 只计算一次相互重叠的首末回复区间。`before_first_ms`、`between_ms`、`after_last_ms` 分别统计这些区间之前、之间、之后的时长。没有子会话回复时主会话仍可能在处理工作。
+- `call_times` 只统计报告中存在的调用计时。调用可能重叠，累计值不能直接从任务总时长里扣除。首个文本事件也可能晚于模型开始推理的时间。缺失的计时显示为 `null` 或不列出。
+
 ## 威胁建模
 
 选择“威胁建模”，上传项目包，打开模型草稿。优先读取项目根目录的 `THREAT-MODEL.md`，然后检查 `docs/threat-model.md`、`docs/security/threat-model.md`、`.security/threat-model.md` 和其他常用文件名。已有模型保留原文供对照，保存只更新工作副本。

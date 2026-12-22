@@ -80,6 +80,28 @@ class Statistics(unittest.TestCase):
 
 
 class Collector(unittest.TestCase):
+    def test_repeated_polls_skip_complete_files_but_finish_partial_lines(self):
+        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        sid = str(uuid4())
+        folder = home / ".cac/projects/test" / sid / "subagents"
+        folder.mkdir(parents=True)
+        child = folder / "agent-1.jsonl"
+        event = b'{"type":"assistant","timestamp":101}\n'
+        child.write_bytes(event)
+        collector = SessionActivity(home)
+        collector.bind(sid)
+        first = collector.snapshot()
+        with patch.object(Path, "open", side_effect=AssertionError("unchanged transcript reopened")):
+            self.assertEqual(collector.snapshot(), first)
+        with child.open("ab") as stream:
+            stream.write(event.rstrip())
+        collector.snapshot()
+        self.assertEqual(collector.events["1"]["events"], 1)
+        final = collector.snapshot(final=True)
+        self.assertEqual(collector.events["1"]["events"], 2)
+        self.assertEqual(final["bytes"], child.stat().st_size)
+        self.assertEqual(collector.snapshot(final=True), final)
+
     def test_scoped_incremental_and_redacted(self):
         home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         sid = str(uuid4())

@@ -1,5 +1,6 @@
 """Read only the current CLI session's event metadata. Never send raw IDs or text."""
 import json
+import stat
 from datetime import datetime
 from pathlib import Path
 from threading import Lock
@@ -52,16 +53,13 @@ class SessionActivity:
             for folder in (base, *base.glob("*/")):
                 if folder.is_symlink():
                     continue
-                parent = folder / (self.session + ".jsonl")
-                if parent.is_file() and not parent.is_symlink():
-                    yield parent, None
+                yield folder / (self.session + ".jsonl"), None
                 group = folder / self.session
                 children = group / "subagents"
                 if group.is_symlink() or children.is_symlink():
                     continue
                 for child in children.glob("agent-*.jsonl"):
-                    if not child.is_symlink() and child.is_file():
-                        yield child, child.stem[6:]
+                    yield child, child.stem[6:]
 
     def _link(self, key, agent):
         if isinstance(key, str) and isinstance(agent, str) and key and agent:
@@ -104,10 +102,21 @@ class SessionActivity:
                                                             role=_role(_object(block.get("input")))))
 
     def _read(self, path, child, final):
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return
+        if not stat.S_ISREG(info.st_mode):
+            return
+        if child:
+            self.child_files[path] = info.st_size
+        offset = self.offsets.get(path, 0)
+        # Offsets only advance past complete lines. An unfinished tail is
+        # still read on the final snapshot, even if the file hasn't grown.
+        if offset == info.st_size:
+            return
         with path.open("rb") as stream:
-            if child:
-                self.child_files[path] = path.stat().st_size
-            stream.seek(self.offsets.get(path, 0))
+            stream.seek(offset)
             while raw := stream.readline():
                 if not raw.endswith(b"\n") and not final:
                     break  # A writer can still be appending this line.
