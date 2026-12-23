@@ -1,9 +1,34 @@
 'use strict'
 const $ = id => document.getElementById(id)
-const token = location.hash.slice(1) || sessionStorage.getItem('session')
-if (token) sessionStorage.setItem('session', token)
-history.replaceState(null, '', '/')
-const fields = ['host', 'sshPort', 'user', 'work', 'bind', 'port']
+const shell = window.runtime?.WindowMinimise ? window.runtime : null
+const token = document.querySelector('meta[name="installer-session"]').content ||
+  location.hash.slice(1) || sessionStorage.getItem('session')
+if (!shell) {
+  if (token) sessionStorage.setItem('session', token)
+  history.replaceState(null, '', '/')
+} else {
+  document.documentElement.classList.add('frameless')
+  $('windowControls').hidden = false
+  $('minimize').onclick = () => shell.WindowMinimise()
+  $('maximize').onclick = () => shell.WindowToggleMaximise()
+  $('closeWindow').onclick = () => shell.Quit()
+  $('titlebar').ondblclick = event => {
+    if (!event.target.closest('button, #windowControls')) shell.WindowToggleMaximise()
+  }
+  let resizeTimer
+  async function resize() {
+    const maximized = await shell.WindowIsMaximised()
+    const button = $('maximize')
+    button.classList.toggle('maximized', maximized)
+    button.title = maximized ? '还原' : '最大化'
+    button.setAttribute('aria-label', button.title)
+  }
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer)
+    resizeTimer = setTimeout(resize, 80)
+  })
+  resize()
+}
 const panels = ['server', 'source', 'waiting', 'done']
 let offline = false, checked = '', imageFile, busy = false, toastTimer
 const labels = Array.from(document.querySelectorAll('li'))
@@ -216,6 +241,10 @@ function complete(res) {
   if (!['http:','https:'].includes(url.protocol)) throw new Error('访问地址不正确。')
   $('url').value = res.url
   $('open').href = url.href
+  if (shell) $('open').onclick = event => {
+    event.preventDefault()
+    shell.BrowserOpenURL(url.href)
+  }
   $('access').hidden = !res.password
   $('webPassword').value = res.password || ''
   $('cert').textContent = res.fingerprint || ''
@@ -231,7 +260,12 @@ $('showPass').onclick = () => {
 }
 document.querySelectorAll('[data-copy]').forEach(btn => btn.onclick = async () => {
   const id = btn.dataset.copy
-  try { await navigator.clipboard.writeText($(id).value); toast(id==='url' ? '访问地址已复制' : '网页口令已复制') }
+  try {
+    if (shell) {
+      if (!await shell.ClipboardSetText($(id).value)) throw new Error('clipboard')
+    } else await navigator.clipboard.writeText($(id).value)
+    toast(id==='url' ? '访问地址已复制' : '网页口令已复制')
+  }
   catch { note('无法访问剪贴板，请允许浏览器写入剪贴板后重试。') }
 })
 async function heartbeat(first=false) {

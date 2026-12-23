@@ -2,7 +2,11 @@
 
 [下载 Windows x64 安装包](https://github.com/f27691734/sec_agent/raw/refs/heads/main/installer/dist/SecAgent-Setup-windows-x64.zip) · [安装包 SHA-256](dist/SHA256SUMS) · [发行镜像构建指南](../docs/personal-release.md)
 
-适用于每人一台内网 Linux 服务器或虚拟机。Windows 10/11 x64 只需浏览器，优先使用 Edge 独立窗口，找不到 Edge 时调用默认浏览器。安装器不需要 Windows 管理员权限、WSL、Docker Desktop、Python 或 Go。EXE 未签名，分发前请按企业流程核对来源和摘要，必要时签名。
+安装器 1.0.1 使用无边框窗口，适用于 Windows 10/11 x64 和每人一台内网 Linux 服务器或虚拟机。Windows 需要 Microsoft Edge WebView2 运行时。缺少组件时请从公司软件中心安装。安装器以当前用户权限启动，不需要 WSL、Docker Desktop、Python 或 Go。
+
+拖动顶栏空白处可以移动窗口，双击可以最大化或还原。右上角提供最小化、最大化和关闭。使用 SSH 隧道时可以最小化窗口保持连接。点击“打开 Sec Agent”会在默认浏览器访问安装完成的服务。
+
+[查看无边框界面预览](https://github.com/f27691734/sec_agent/blob/main/installer/preview.png)（Chromium 使用 Wails 运行库和模拟窗口接口渲染）。
 
 ## 三步安装
 
@@ -14,7 +18,7 @@
 
 | 选择 | 安装后如何访问 |
 | --- | --- |
-| `127.0.0.1`（默认） | 自动建立 SSH 隧道。浏览器访问 Windows 本机地址，本地端口已占用时自动另选。保留安装器窗口，关闭后隧道可能在约两分钟内断开。重新打开安装器，使用相同的服务器、目录、监听设置与端口即可重新连接。 |
+| `127.0.0.1`（默认） | 自动建立 SSH 隧道。浏览器访问 Windows 本机地址，本地端口已占用时自动另选。保留安装器窗口，退出后隧道断开。重新打开安装器，使用相同的服务器、目录、监听设置与端口即可重新连接。 |
 | 服务器 IP | 只绑定该网卡，使用独立 HTTPS 网页口令。该地址须实际属于服务器。 |
 | `0.0.0.0` | 绑定所有 IPv4 网卡。例如目标为 `192.0.2.20` 时返回 `https://192.0.2.20:8089`。仍需确认路由和防火墙允许本机访问。 |
 
@@ -29,6 +33,18 @@
 - 工作目录默认为 `/opt/sec-agent`，实际程序位于其下的 `sec-agent-codeagent`。Docker 镜像和数据卷使用服务器 Docker 数据目录，请单独确认空间。脚本不会覆盖已存在的安装目录和同名容器。安装前请确认本机无遗留的 `secagent-ca-data`、`secagent-ca-login` 等他人卷，请勿在不同用户之间复用服务器或登录目录。
 - 已安装实例可在其程序目录中运行 `bash manage.sh status`、`bash manage.sh stop`、`bash manage.sh up`。请使用生成的 `manage.sh` 保留原监听及 TLS 设置。失败时先检查 `install.log`。私人 HTTPS 口令保存在受限的 `access/password`，证书和密钥也在 `access`。切勿将这些文件或数据卷打包分发。健康检查成功代表服务器容器正常，不保证跨网段可达，也不代表域控已经登录。
 
+## SmartScreen 和企业签名
+
+GitHub 提供的 ZIP 中的 EXE 未签名。Microsoft Defender SmartScreen 会根据文件和发布者信誉等信息决定是否提示“Windows 已保护你的电脑”。校验 SHA-256 可以确认文件一致性，Windows 的发布者身份校验还需要可信签名。请按企业软件分发流程核实来源，无需关闭系统防护。
+
+发布人员可在有 Windows SDK 的受信任签名机上使用 [sign-release.ps1](https://github.com/f27691734/sec_agent/blob/main/installer/sign-release.ps1)。先在源码目录 installer 中构建，或将已核对摘要的 EXE 放到脚本旁边。通过 Windows 证书存储使用企业批准的代码签名证书，私钥留在签名机上。脚本使用当前用户的个人证书存储和 PATH 中的 SignTool。将下列值换成公司证书指纹和企业批准的 RFC 3161 时间戳服务地址。
+
+```powershell
+.\sign-release.ps1 -Thumbprint '替换为40位证书指纹' -TimestampUrl 'https://timestamp.example.org'
+```
+
+脚本在 signed 子目录对副本做 SHA-256 签名和时间戳，验签并确认签名者后才打包和生成新的 SHA256SUMS。正式分发使用这份新包和对应摘要。即使签名有效，SmartScreen 也可能根据新文件的信誉和企业策略提示。
+
 ## 源码构建与测试
 
 使用 Go 1.26.12 或兼容版本，在 `installer` 目录运行 `build.bat`。首次构建需要下载 go.sum 锁定的模块。Linux 交叉编译命令如下。
@@ -38,7 +54,7 @@ go mod verify
 go generate .
 go test ./...
 go vet ./...
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags '-s -w -H=windowsgui' -o SecAgent-Setup.exe .
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags production,wv2runtime.error -trimpath -buildvcs=false -ldflags '-s -w -H=windowsgui' -o SecAgent-Setup.exe .
 ```
 
-在 Linux 上执行 `go build -o /tmp/secagent-installer .` 后，可用 `CHROMIUM_BIN=/usr/bin/chromium python ../tests/installer_browser.py /tmp/secagent-installer` 运行模拟浏览器测试。Docker 集成测试默认跳过。只在一次性测试主机上显式设置 `SEC_AGENT_SYNTHETIC_DOCKER_SAVE` 指向含模拟 CLI 的个人版 docker save 文件方可运行。该测试会发布 19351 端口，并保留 Docker 镜像和测试卷。
+在 Linux 上执行 `go build -o /tmp/secagent-installer .` 后，可用 `CHROMIUM_BIN=/usr/bin/chromium python ../tests/installer_browser.py /tmp/secagent-installer` 运行模拟浏览器测试。将 WAILS_RUNTIME 设置为 Wails v2.17.4 模块的 internal/frontend/runtime 目录，还会加载生产版 JS 并模拟原生消息接口，检查窗口操作。Docker 集成测试默认跳过。只在一次性测试主机上显式设置 `SEC_AGENT_SYNTHETIC_DOCKER_SAVE` 指向含模拟 CLI 的个人版 docker save 文件方可运行。该测试会发布 19351 端口，并保留 Docker 镜像和测试卷。

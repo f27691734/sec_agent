@@ -18,6 +18,24 @@ nav{height:66px;max-width:1190px;margin:auto;padding:0 5%;gap:18px}
 .subtitle,.text{font-size:13px;color:var(--soft)}
 .text:hover{color:#000}
 #helpBtn{margin-left:auto}
+.frameless header{--wails-draggable:drag;user-select:none;position:sticky;top:0;z-index:3}
+.frameless nav{padding:0 0 0 24px;height:55px;max-width:none;gap:15px}
+.frameless .brand{font-size:16px;gap:9px}
+.frameless .brand img{width:26px}
+.frameless #helpBtn,#windowControls{--wails-draggable:no-drag}
+.frameless #helpBtn{padding:6px 4px;font-size:12px;gap:6px}
+#windowControls{display:flex;align-items:center;height:100%;color:var(--soft)}
+#windowControls:before{content:"";width:1px;height:17px;margin-right:6px;background:var(--line)}
+#windowControls button{width:46px;height:100%;cursor:default;border-radius:0}
+#windowControls button:hover{background:#f0f0ed;color:#141413}
+#windowControls button:focus-visible{outline-offset:-4px}
+#windowControls button:active{transform:none;background:#e6e6e2}
+#windowControls #closeWindow:hover{background:#c42b1c;color:white}
+#windowControls svg{width:14px;height:14px;stroke-width:1.15}
+#maximize .restore,#maximize.maximized .expand{display:none}
+#maximize.maximized .restore{display:block}
+.frameless main{padding-block:clamp(20px,calc((100vh - 654px)/2),76px)}
+@media(max-width:760px){.frameless nav{padding-left:14px;gap:9px}#windowControls button{width:40px}}
 main{padding:clamp(22px,calc((100vh - 668px)/2),76px) 5%}
 .layout{max-width:898px;display:grid;grid-template-columns:28% 1fr;gap:7%;margin:auto;align-items:stretch}
 aside{padding:20px 0 28px;display:flex;flex-direction:column;align-items:flex-start}

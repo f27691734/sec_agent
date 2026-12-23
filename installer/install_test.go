@@ -204,3 +204,36 @@ func TestVerifyHostBeforePassword(t *testing.T) {
 		t.Fatal("SSH stream", err)
 	}
 }
+
+func TestPrivateWebViewSession(t *testing.T) {
+	d := desktop{addr: nativeHost, token: randomSecret()}
+	base := "http://" + nativeHost
+	request := func(method, path, origin, token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, base+path, nil)
+		req.Header.Set("Origin", origin)
+		req.Header.Set("X-Installer", token)
+		w := httptest.NewRecorder()
+		d.ServeHTTP(w, req)
+		return w
+	}
+	body := request("GET", "/", "", "").Body.String()
+	if !strings.Contains(body, `name="installer-session" content="`+d.token+`"`) {
+		t.Fatal("missing bootstrap token")
+	}
+	for _, tc := range []struct {
+		origin, token string
+		code          int
+	}{
+		{base, d.token, 200}, {"", d.token, 200}, {"", "", 403}, {"https://other.example.org", d.token, 403},
+	} {
+		w := request("POST", "/api/state", tc.origin, tc.token)
+		if w.Code != tc.code || strings.Contains(w.Body.String(), d.token) {
+			t.Fatal("bad private handler session state")
+		}
+	}
+	d.addr = "127.0.0.1:44444"
+	base = "http://" + d.addr
+	if strings.Contains(request("GET", "/", "", "").Body.String(), d.token) {
+		t.Fatal("must not inject tokens into preview server responses")
+	}
+}

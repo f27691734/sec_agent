@@ -2,26 +2,26 @@
 package main
 
 import (
+	"bytes"
 	"embed"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 )
 
-//go:generate go tool rsrc -arch amd64 -ico app.ico -o rsrc_windows_amd64.syso
+//go:generate go tool go-winres make --in windows.json --arch amd64
 
 //go:embed ui/*
 var assets embed.FS
+
+const nativeHost = "wails.localhost"
 
 type desktop struct {
 	token, addr, defaultRef string
@@ -87,11 +87,20 @@ func (d *desktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
+		if p == "/index.html" && d.addr == nativeHost {
+			// Only WebView2's private, in-process asset handler gets the session token.
+			b = bytes.Replace(b, []byte(`name="installer-session" content=""`),
+				[]byte(`name="installer-session" content="`+d.token+`"`), 1)
+		}
 		w.Header().Set("Content-Type", mime)
 		w.Write(b)
 		return
 	}
-	if r.Method != "POST" || r.Header.Get("Origin") != "http://"+d.addr || r.Header.Get("X-Installer") != d.token {
+	origin := r.Header.Get("Origin")
+	// WebView2 may intercept a request before it adds Origin. The development
+	// HTTP server always requires the matching loopback origin.
+	local := origin == "http://"+d.addr || (d.addr == nativeHost && origin == "")
+	if r.Method != "POST" || !local || d.token == "" || r.Header.Get("X-Installer") != d.token {
 		http.Error(w, "forbidden", 403)
 		return
 	}
@@ -200,29 +209,8 @@ func (d *desktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func launch(url string) error {
-	if runtime.GOOS != "windows" {
-		fmt.Println(url)
-		return nil
-	}
-	for _, root := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles"), os.Getenv("LocalAppData")} {
-		if !filepath.IsAbs(root) {
-			continue
-		}
-		edge := filepath.Join(root, "Microsoft", "Edge", "Application", "msedge.exe")
-		if exec.Command(edge, "--app="+url, "--window-size=1060,800", "--no-first-run").Start() == nil {
-			return nil
-		}
-	}
-	return exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", url).Start()
-}
-
 func main() {
-	l, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		panic(err)
-	}
-	d := &desktop{addr: l.Addr().String(), token: randomSecret()}
+	d := &desktop{token: randomSecret()}
 	if exe, err := os.Executable(); err == nil {
 		if b, err := os.ReadFile(filepath.Join(filepath.Dir(exe), "image.txt")); err == nil {
 			if ref := strings.TrimSpace(string(b)); imageRef.MatchString(ref) && len(ref) <= 512 {
@@ -230,22 +218,5 @@ func main() {
 			}
 		}
 	}
-	d.last.Store(time.Now().Unix())
-	srv := http.Server{Handler: d, ReadHeaderTimeout: 8 * time.Second, IdleTimeout: 90 * time.Second}
-	go func() {
-		for range time.Tick(15 * time.Second) {
-			if time.Now().Unix()-d.last.Load() > 120 && d.mu.TryLock() {
-				d.close()
-				d.mu.Unlock()
-				srv.Close()
-				return
-			}
-		}
-	}()
-	if err := launch("http://" + d.addr + "/#" + d.token); err != nil {
-		panic(err)
-	}
-	if err := srv.Serve(l); err != nil && err != http.ErrServerClosed {
-		panic(err)
-	}
+	runDesktop(d)
 }
