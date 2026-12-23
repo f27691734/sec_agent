@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>个人版安装 · Sec Agent</title>
+  <link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+<svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+  <symbol id="tick" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 5 2.25c-1 .75-2 1-2 2.5M12 17h.01"/></symbol>
+  <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12Q12-3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 15v2"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></symbol>
+  <symbol id="upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+</svg>
+<header><nav>
+  <div class="brand"><img src="/icon.svg" alt="">Sec Agent</div><span class="bar"></span><span class="subtitle">个人版安装</span>
+  <button type="button" id="helpBtn" class="text"><svg><use href="#help"/></svg>使用帮助</button>
+</nav></header>
+<main>
+<div class="layout">
+  <aside>
+    <h1>安装 Sec Agent</h1>
+    <p>在自己的 Linux 服务器上<br>部署个人工作空间。</p>
+    <ol>
+      <li aria-current="step"><span>1</span>连接服务器</li>
+      <li><span>2</span>选择镜像</li>
+      <li><span>3</span>完成安装</li>
+    </ol>
+    <svg class="art" viewBox="0 0 242 165" aria-hidden="true">
+      <defs>
+        <pattern id="dots" width="11" height="11" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="0.85" fill="#d2d2cc"/></pattern>
+        <g id="layer"><path fill="#f1f1ee" d="M42 61v12l77 38 77-38V61"/><path fill="#fbfbfa" d="M42 61l77-38 77 38-77 38z"/><path d="M119 99v12m-69-41 14 7m110-1 12-6"/><circle cx="106" cy="99" r="1.5" fill="#51514d"/></g>
+      </defs>
+      <rect x="0" y="0" width="242" height="165" fill="url(#dots)"/>
+      <g stroke="#ababa4" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.15">
+        <use href="#layer" y="40"/><use href="#layer" y="16"/><use href="#layer" y="-8"/>
+        <g fill="none" transform="translate(119 53) scale(1 .49) rotate(-32)"><circle r="26"/><ellipse rx="13" ry="26"/><path d="M-26 0h52M-21-15Q0-9 21-15M-21 15Q0 9 21 15"/></g>
+      </g>
+    </svg>
+  </aside>
+  <section class="panel">
+    <form id="server" autocomplete="off">
+      <h2>连接服务器</h2><p class="desc">请输入目标服务器的 SSH 登录信息。</p>
+      <div class="grid ip">
+        <label>服务器 IP<input required id="host" placeholder="例如 192.168.1.10" inputmode="decimal" maxlength="15" spellcheck="false"></label>
+        <label>SSH 端口<input required id="sshPort" type="number" value="22" min="1" max="65535"></label>
+      </div>
+      <div class="grid">
+        <label>SSH 账号<input required id="user" value="root" spellcheck="false" maxlength="64" autocomplete="off"></label>
+        <label>SSH 密码<span class="secret"><input required id="password" placeholder="输入密码" type="password" autocomplete="new-password" maxlength="2048"><button type="button" class="icon" id="reveal" aria-label="显示密码"><svg><use href="#eye"/></svg></button></span></label>
+      </div>
+      <label>工作目录<input required id="work" value="/opt/sec-agent" spellcheck="false" maxlength="1024"></label>
+      <hr>
+      <div class="grid ip">
+        <label>监听 IP<select id="bind"><option value="127.0.0.1">127.0.0.1　仅本机 · SSH 隧道</option><option value="host">服务器 IP　指定网卡</option><option value="0.0.0.0">0.0.0.0　全部网卡</option></select></label>
+        <label>服务端口<input required id="port" type="number" min="1" max="65535" value="8089"></label>
+      </div>
+      <p id="bindNote" class="note"></p>
+      <div class="actions"><small><svg><use href="#lock"/></svg>密码仅用于本次连接</small><button class="primary" id="connect">连接并检查<svg><use href="#arrow"/></svg></button></div>
+    </form>
+    <section id="source" hidden>
+      <h2>选择镜像</h2><p class="desc connected"><i></i><span id="peer"></span></p>
+      <div class="switch"><button id="online" aria-pressed="true">从仓库拉取</button><button id="local" aria-pressed="false">上传本地镜像</button></div>
+      <div id="pullView">
+        <label>Harbor 镜像地址<input id="ref" spellcheck="false" maxlength="512" placeholder="registry.example.org/team/agent-base:sec-agent-v1.0.0"></label>
+        <p class="note">从 Harbor 复制完整镜像名称，包含版本标签或 SHA-256 摘要。</p>
+        <div class="probe"><span id="probeText" role="status">由目标服务器检测仓库连通性</span><button id="probe" class="secondary">检测连接</button></div>
+      </div>
+      <div id="fileView" hidden>
+        <label class="drop" id="drop"><input id="archive" type="file" accept=".tar,.tar.gz,.tgz"><svg><use href="#upload"/></svg><strong id="fileLabel">点击选择或拖入镜像包</strong><span id="fileMeta">支持 .tar、.tar.gz、.tgz</span></label>
+        <p class="note">请选择可信的单镜像 docker save 发行包。导入可能更新同名标签。</p>
+      </div>
+      <div class="summary"><p><span>安装目录</span><b id="dest"></b></p><p><span>监听地址</span><b id="address"></b></p></div>
+      <div class="actions"><button id="back" class="text"><svg class="flip"><use href="#arrow"/></svg>返回</button><button id="install" class="primary">开始安装<svg><use href="#arrow"/></svg></button></div>
+    </section>
+    <section id="waiting" hidden>
+      <div class="ring"></div><h2 id="progressTitle">正在安装</h2>
+      <p class="desc" id="progressText" role="status"></p><progress id="progress"></progress>
+      <p class="note">请保持窗口打开，服务通过健康检查后会显示访问地址。</p>
+    </section>
+    <section id="done" hidden>
+      <div class="complete"><svg><use href="#tick"/></svg></div>
+      <h2 id="doneTitle">安装完成</h2><p class="desc">服务已通过健康检查。打开网页后，使用本人账号登录 CodeAgent。</p>
+      <label>访问地址<span class="secret"><input id="url" readonly><button class="icon" data-copy="url" aria-label="复制访问地址"><svg><use href="#copy"/></svg></button></span></label>
+      <div id="access" hidden>
+        <label>网页账号 · secagent<span class="secret"><input id="webPassword" readonly type="password"><button class="icon" id="showPass" aria-label="显示网页口令"><svg><use href="#eye"/></svg></button><button class="icon" data-copy="webPassword" aria-label="复制网页口令"><svg><use href="#copy"/></svg></button></span></label>
+        <p class="note">请复制并妥善保存独立网页口令。首次访问时，请核对服务器自签名证书的 SHA-256 指纹。</p>
+        <code id="cert"></code>
+      </div>
+      <p class="note" id="endNote"></p>
+      <div class="actions"><button id="copyURL" data-copy="url" class="secondary">复制地址</button><a id="open" target="_blank" rel="noreferrer noopener" class="primary">打开 Sec Agent<svg><use href="#arrow"/></svg></a></div>
+    </section>
+    <div id="error" role="alert" hidden></div>
+  </section>
+</div>
+</main>
+<dialog id="verify"><h2>确认服务器身份</h2><p>请与服务器管理员核对 SSH 主机密钥指纹。确认后才会发送密码。</p><code id="key"></code><div class="actions"><button id="reject" class="secondary">取消</button><button id="confirm" class="primary">指纹一致，继续</button></div></dialog>
+<dialog id="manual">
+  <button class="icon" aria-label="关闭帮助" id="dismiss"><svg><use href="#close"/></svg></button>
+  <h2>安装前准备</h2>
+  <h3>服务器</h3><p>Linux x86_64、Docker Engine、Bash。使用已有 Docker 权限的账号即可，无需为此开启 root 远程登录。请核对 SSH 主机指纹。</p>
+  <h3>镜像</h3><p>使用 Sec Agent 个人版发行镜像。在线拉取沿用服务器已有的 Docker 登录。访问不了仓库时，可直接选择本地 docker save 文件。</p>
+  <h3>访问和重连</h3><p>仅本机模式自动创建 SSH 隧道，请保持窗口开启。重新启动安装器，输入相同的服务器和安装设置即可连接已有服务。内网直连需要支持 HTTPS 的新版镜像，请限制可访问的网段。</p>
+</dialog>
+<div id="toast" hidden role="status"></div>
+</body></html>

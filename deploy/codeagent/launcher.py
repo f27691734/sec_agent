@@ -1,19 +1,55 @@
 """Offline checks and synthetic acceptance test inside the packaged Web container."""
+import base64
+import hmac
 import http.client
 import io
 import json
 import os
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 from zipfile import ZipFile
 
 from backend import main, review, skill
 
 AGENT = review.RUNTIME == "codeagent"
+HTTPS = os.getenv("SEC_AGENT_HTTPS") == "1"
+CERT = "/access/cert.pem"
+KEY = "/access/key.pem"
+
+
+def access_header():
+    secret = Path("/access/password").read_bytes().strip()
+    if len(secret) < 24:
+        raise SystemExit("Invalid personal web password")
+    return b"Basic " + base64.b64encode(b"secagent:" + secret)
+
+
+def protect(app):
+    """Protect the entire personal site, including static assets and API docs."""
+    from fastapi.responses import Response
+    expected = access_header()
+    origin = os.environ["SEC_AGENT_WEB_ORIGIN"]
+    authority = urlsplit(origin).netloc
+
+    @app.middleware("http")
+    async def authenticate(request, call_next):
+        if request.headers.get("host") not in (authority, "127.0.0.1:8765"):
+            return Response(status_code=403)
+        if request.headers.get("origin", origin) != origin:
+            return Response(status_code=403)
+        if not hmac.compare_digest(request.headers.get("authorization", "").encode(), expected):
+            return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="Sec Agent"',
+                                                      "Cache-Control": "no-store"})
+        response = await call_next(request)
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
 if AGENT and not shutil.which("node"):
     for folder in ("bin", "node/bin", "."):
         location = Path("/home/runner/codeagentcli") / folder
@@ -31,6 +67,9 @@ def check_modes(health):
 
 
 def offline():
+    if HTTPS:
+        access_header()
+        ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(CERT, KEY)
     if sys.version_info[:2] != (3, 12) or os.geteuid() == 0:
         raise SystemExit("Expected non-root Python 3.12")
     if not (main.WEB / "index.html").is_file():
@@ -53,9 +92,15 @@ def offline():
 
 
 def api(path, content=None, method="GET"):
-    conn = http.client.HTTPConnection("127.0.0.1", 8765, timeout=8)
+    headers = {"Content-Type": "application/octet-stream"}
+    if HTTPS:
+        headers["Authorization"] = access_header()
+        conn = http.client.HTTPSConnection("127.0.0.1", 8765, timeout=8,
+                                           context=ssl.create_default_context(cafile=CERT))
+    else:
+        conn = http.client.HTTPConnection("127.0.0.1", 8765, timeout=8)
     try:
-        conn.request(method, path, content, {"Content-Type": "application/octet-stream"})
+        conn.request(method, path, content, headers)
         response = conn.getresponse()
         if response.status not in (200, 201, 202, 204):
             raise SystemExit(f"Web HTTP {response.status}")
@@ -133,6 +178,10 @@ if __name__ == "__main__":
     action = sys.argv[1]
     if action == "serve":
         import uvicorn
-        uvicorn.run(main.app, host="0.0.0.0", port=8765, access_log=False)
+        options = {}
+        if HTTPS:
+            protect(main.app)
+            options.update(ssl_certfile=CERT, ssl_keyfile=KEY, proxy_headers=False)
+        uvicorn.run(main.app, host="0.0.0.0", port=8765, access_log=False, **options)
     else:
         {"check": offline, "status": status, "verify": verify, "verify-agent": verify_agent}[action]()

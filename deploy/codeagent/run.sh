@@ -16,7 +16,7 @@ image="${image:-sn0w1e/agent-base:py312-ca1.2615.02.05-r1}"
 name="${SEC_AGENT_INSTANCE:-secagent-ca}"
 port="${SEC_AGENT_PORT:-8089}"
 bind="${SEC_AGENT_BIND:-127.0.0.1}"
-[[ $bind == 127.0.0.1 || $bind == 0.0.0.0 ]] || exit 2
+[[ $bind =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || exit 2
 [[ $port =~ ^[1-9][0-9]{0,4}$ ]] && (( port <= 65535 )) || exit 2
 [[ $name =~ ^[a-z][a-z0-9-]{1,38}$ ]] || exit 2
 web="$name-web"
@@ -38,18 +38,29 @@ only_local=(--pull=never --entrypoint python --label "$label")
 common=("${only_local[@]}" --init --user 10001:10001 --security-opt no-new-privileges
         --cap-drop ALL --env PYTHONDONTWRITEBYTECODE=1)
 app=(--mount "type=bind,src=$root/app,dst=/app,readonly" --workdir /app --env PYTHONPATH=/app/deps)
+public_url="http://$bind:$port"
+if [[ -n ${SEC_AGENT_ACCESS_DIR:-} ]]; then
+  [[ $SEC_AGENT_ACCESS_DIR == /* && -d $SEC_AGENT_ACCESS_DIR && ! -L $SEC_AGENT_ACCESS_DIR &&
+     ${SEC_AGENT_WEB_ORIGIN:-} == https://* ]] || { echo 'Invalid HTTPS settings' >&2; exit 2; }
+  app+=(--mount "type=bind,src=$SEC_AGENT_ACCESS_DIR,dst=/access,readonly"
+        --env SEC_AGENT_HTTPS=1 --env SEC_AGENT_WEB_ORIGIN)
+  public_url="$SEC_AGENT_WEB_ORIGIN"
+elif [[ $bind != 127.0.0.1 && $bind != 0.0.0.0 ]]; then
+  echo 'A specific LAN address requires HTTPS settings.' >&2
+  exit 2
+fi
 login_mount="type=bind,src=$login,dst=/home/runner/.cac"
 personal=0
 if [[ -n $SEC_AGENT_LOGIN_HOSTS && $agent == on ]]; then
-  if [[ $bind != 127.0.0.1 ]]; then
-    echo "Browser login requires a private loopback listener. Use an SSH tunnel or an authenticated HTTPS proxy." >&2
+  if [[ $bind != 127.0.0.1 && -z ${SEC_AGENT_ACCESS_DIR:-} ]]; then
+    echo "Browser login requires loopback or protected HTTPS." >&2
     exit 2
   fi
   if [[ -z ${R0_CAC_DIR:-} ]]; then
     personal=1
     login_mount="type=volume,src=$name-login,dst=/home/runner/.cac,volume-nocopy"
   fi
-  app+=(--env SEC_AGENT_WEB_ORIGIN)
+  if [[ -z ${SEC_AGENT_ACCESS_DIR:-} ]]; then app+=(--env SEC_AGENT_WEB_ORIGIN); fi
 fi
 cli=(--mount "type=bind,src=$root/cli,dst=/bridge,readonly" --workdir /bridge
      --mount "$login_mount" --env HOME=/home/runner --env SEC_AGENT_LOGIN_HOSTS
@@ -170,7 +181,7 @@ if not os.path.lexists("/data/db"):
       --env AUDIT_DATA_DIR=/data/db "$image" launcher.py serve
     if [[ $agent == on ]]; then docker network connect "$network" "$web"; fi
     docker exec "$web" python launcher.py status
-    echo "http://$bind:$port"
+    echo "$public_url"
     ;;
   status)
     docker ps -a --filter "label=$label" --format '{{.Names}} {{.Status}}'

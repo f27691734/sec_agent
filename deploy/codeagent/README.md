@@ -8,7 +8,9 @@
 
 个人版默认创建 `secagent-ca-login` 登录卷和 `secagent-ca-data` 数据卷。SSH 隧道访问本机 8089 端口后，点击“登录 CodeAgent” → “获取登录链接” → “前往域控登录”。在新页面完成本人授权，回到应用等待 CLI 确认。取消本次登录不会注销以前的账号。重建容器后显示“CodeAgent 账号”表示检测到本地凭据，有效性需另行确认。
 
-浏览器登录仅供本人使用。它授权 CLI 使用你的账号，Web 本身没有用户访问控制。脚本要求 `SEC_AGENT_BIND=127.0.0.1`。远程访问可从自己的电脑运行 `ssh -N -L 127.0.0.1:8089:127.0.0.1:8089 user@my-vm`，然后打开 http://127.0.0.1:8089 。若由同机反向代理提供身份验证和 HTTPS，设置 `SEC_AGENT_WEB_ORIGIN=https://my-vm.example.org` 并保留原始 Host 和 Origin。
+浏览器登录仅供本人使用。它授权 CLI 使用你的账号。默认部署没有整站访问控制，请保持 `SEC_AGENT_BIND=127.0.0.1`。远程访问可从自己的电脑运行 `ssh -N -L 127.0.0.1:8089:127.0.0.1:8089 user@my-vm`，然后打开 http://127.0.0.1:8089 。若由同机反向代理提供身份验证和 HTTPS，设置 `SEC_AGENT_WEB_ORIGIN=https://my-vm.example.org` 并保留原始 Host 和 Origin。
+
+Windows 可视化安装器也支持服务器指定 IPv4 或 `0.0.0.0`。安装器会配置 `SEC_AGENT_ACCESS_DIR`、`SEC_AGENT_WEB_ORIGIN` 和独立的 HTTPS 网页口令。请在安装目录使用 `bash manage.sh status`、`bash manage.sh stop`、`bash manage.sh up` 保留这些设置。请勿分享安装目录、证书私钥和访问口令。
 
 ## CodeAgent 启用条件
 

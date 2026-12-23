@@ -1,5 +1,7 @@
 # Sec Agent
 
+**[下载 Windows x64 可视化安装器](https://github.com/f27691734/sec_agent/raw/refs/heads/main/installer/dist/SecAgent-Setup-windows-x64.zip)** · [安装步骤和访问方式](installer/README.md)。在 Windows 上解压后双击 `SecAgent-Setup.exe`，连接个人 Linux 服务器，可从 Harbor 拉取发行镜像，或上传本地 Docker 镜像包。
+
 [个人版发布与安装指南](docs/personal-release.md)适用于每人一台内网服务器或虚拟机。发布者准备一个 Harbor 镜像，使用者自行拉取，首次打开网页时使用本人账号登录 CodeAgent。
 
 在看板上选择工作方式。**CodeAgent 规范审查**按服务端规范自动检查源码文本。**六阶段审计**用于登记任务、手动记录阶段、提交与复核已有报告。**威胁建模**用于根据项目清单建立、编辑和确认模型。只有专门的 CodeAgent 入口会把分组后的源码文本交给配置的模型。三种方式均不执行上传的代码。
