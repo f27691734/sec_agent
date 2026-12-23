@@ -19,7 +19,7 @@ if (!shell) {
   async function resize() {
     const maximized = await shell.WindowIsMaximised()
     const button = $('maximize')
-    button.classList.toggle('maximized', maximized)
+    document.documentElement.classList.toggle('maximized', maximized)
     button.title = maximized ? '还原' : '最大化'
     button.setAttribute('aria-label', button.title)
   }

@@ -24,6 +24,9 @@ func runDesktop(d *desktop) {
 	if dir, err := os.UserCacheDir(); err == nil {
 		profile = filepath.Join(dir, "SecAgent", "Installer", "WebView2")
 	}
+	// Keep the native Windows 11 corner clipping and shadow. WebView2 draws
+	// the single grey outline, so suppress the extra DWM border on both focus states.
+	const dwmColorNone = -2 // DWMWA_COLOR_NONE (0xFFFFFFFE as int32)
 	err := wails.Run(&options.App{
 		Title: "Sec Agent · 个人版安装",
 		Width: 1060, Height: 756, MinWidth: 660, MinHeight: 520,
@@ -32,10 +35,13 @@ func runDesktop(d *desktop) {
 		EnableFraudulentWebsiteDetection: true,
 		AssetServer:                      &assetserver.Options{Handler: d},
 		Windows: &windows.Options{
-			Theme:                             windows.Light,
-			DisableFramelessWindowDecorations: true,
-			WebviewUserDataPath:               profile,
-			Messages:                          messages,
+			Theme: windows.Light,
+			CustomTheme: &windows.ThemeSettings{
+				LightModeBorder:         dwmColorNone,
+				LightModeBorderInactive: dwmColorNone,
+			},
+			WebviewUserDataPath: profile,
+			Messages:            messages,
 		},
 		OnBeforeClose: d.confirmClose,
 		OnShutdown: func(context.Context) {

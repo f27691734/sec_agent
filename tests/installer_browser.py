@@ -83,13 +83,27 @@ def exercise(browser, url, offline, runtime_dir=None):
             "el => getComputedStyle(el).getPropertyValue('--wails-draggable').trim()") == "drag"
         assert page.locator("#closeWindow").evaluate(
             "el => getComputedStyle(el).getPropertyValue('--wails-draggable').trim()") == "no-drag"
+
+        def frame_style():
+            return page.locator("body").evaluate("""el => {
+                const css = getComputedStyle(el)
+                return [css.borderWidth, css.borderRadius, css.borderColor]
+            }""")
+
+        normal_frame = ["1px", "8px", "rgb(182, 182, 182)"]
+        assert frame_style() == normal_frame
         if os.environ.get("INSTALLER_SCREENSHOTS"):
             page.wait_for_timeout(350)
-            page.screenshot(path=str(Path(os.environ["INSTALLER_SCREENSHOTS"]) / "frameless.png"))
+            page.screenshot(path=str(Path(os.environ["INSTALLER_SCREENSHOTS"]) / "frameless.png"),
+                            omit_background=True)
         page.dblclick("#titlebar", position={"x": 470, "y": 26})
         page.locator('#maximize[title="还原"]').wait_for()
+        assert frame_style()[:2] == ["0px", "0px"]
+        assert page.is_visible("#maximize .restore")
         page.click("#maximize")
         page.locator('#maximize[title="最大化"]').wait_for()
+        assert frame_style() == normal_frame
+        assert page.is_visible("#maximize .expand")
         page.click("#minimize")
         page.click("#helpBtn")
         page.click("#dismiss")

@@ -2,7 +2,9 @@
 
 [下载 Windows x64 安装包](https://github.com/f27691734/sec_agent/raw/refs/heads/main/installer/dist/SecAgent-Setup-windows-x64.zip) · [安装包 SHA-256](dist/SHA256SUMS) · [发行镜像构建指南](../docs/personal-release.md)
 
-安装器 1.0.2 使用自定义标题栏和 1 像素黑色细边，适用于 Windows 10/11 x64 和每人一台内网 Linux 服务器或虚拟机。Windows 需要 Microsoft Edge WebView2 运行时。缺少组件时请从公司软件中心安装。安装器以当前用户权限启动，不需要 WSL、Docker Desktop、Python 或 Go。
+安装器 1.0.3 使用自定义标题栏、1 像素灰色细边和圆角。Windows 11 在普通窗口下提供原生圆角和阴影，最大化后窗口贴合屏幕边缘。Windows 10 的窗口外沿可能仍为直角。
+
+适用于 Windows 10/11 x64 和每人一台内网 Linux 服务器或虚拟机。Windows 需要 Microsoft Edge WebView2 运行时。缺少组件时请从公司软件中心安装。安装器以当前用户权限启动，不需要 WSL、Docker Desktop、Python 或 Go。
 
 拖动顶栏空白处可以移动窗口，双击可以最大化或还原。右上角提供最小化、最大化和关闭。使用 SSH 隧道时可以最小化窗口保持连接。点击“打开 Sec Agent”会在默认浏览器访问安装完成的服务。
 
