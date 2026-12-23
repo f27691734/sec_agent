@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StrictBool
 from starlette.concurrency import run_in_threadpool
 
-from . import activity, dashboard, review, threat
+from . import activity, dashboard, login, review, threat
 from .archive import ARCHIVE_SUFFIXES, REPORT_FILES, REPORT_LIMIT, UPLOAD_LIMIT, ArchiveError, report_files, unpack
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -108,6 +108,7 @@ def purge_expired(db):
 
 
 app = FastAPI(title="Sec Agent", version="2.0.0", lifespan=lifespan)
+app.include_router(login.router)
 
 
 @app.middleware("http")
@@ -143,9 +144,11 @@ def health():
     enabled = review.RUNTIME == "codeagent"
     if enabled:
         modes.append("codeagent")
-    reason = review.unavailable()
+    info = {}
+    reason = review.unavailable(info)
     return {"modes": modes, "audit_execution": "manual", "phases": PHASES,
-            "codeagent": {"enabled": enabled, "ready": reason is None, "reason": reason},
+            "codeagent": {"enabled": enabled, "ready": reason is None, "reason": reason,
+                          "browser_login": bool(info.get("browser_login"))},
             "upload_limit_bytes": UPLOAD_LIMIT, "report_limit_bytes": REPORT_LIMIT,
             "retention_days": RETENTION_DAYS}
 

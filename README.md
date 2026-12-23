@@ -1,5 +1,7 @@
 # Sec Agent
 
+[个人版发布与安装指南](docs/personal-release.md)适用于每人一台内网服务器或虚拟机。发布者准备一个 Harbor 镜像，使用者自行拉取，首次打开网页时使用本人账号登录 CodeAgent。
+
 在看板上选择工作方式。**CodeAgent 规范审查**按服务端规范自动检查源码文本。**六阶段审计**用于登记任务、手动记录阶段、提交与复核已有报告。**威胁建模**用于根据项目清单建立、编辑和确认模型。只有专门的 CodeAgent 入口会把分组后的源码文本交给配置的模型。三种方式均不执行上传的代码。
 
 ## Windows 直接启动、打包和推送
@@ -51,7 +53,7 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8765
 
 ## CodeAgent 规范审查
 
-1. 在已有登录目录和 CodeAgent 镜像的服务器上[启用桥接](deploy/codeagent/README.md)。页面右上角显示“CodeAgent 已就绪”表示桥接可达。内网模型是否接受登录需要用 `bash run.sh verify-agent` 或实际任务确认。
+1. 在有 CodeAgent 镜像的服务器上[启用桥接](deploy/codeagent/README.md)。个人版点击右上角“登录 CodeAgent”，获取链接后前往域控授权。已有登录目录的离线部署仍可沿用原配置。桥接连通和个人账号有效期分别判断。内网模型是否接受登录可用 `bash run.sh verify-agent` 确认。
 2. 选择“CodeAgent 规范审查”，上传源码包并点击“启动规范审查”。后台先解压，再用固定版本的 Cloudflare 文件规划器分组。规划器只负责选择文件和匹配规范。独立的 CLI 容器接收正文和规则，通过 `controls-v1` 协议返回 JSON。CLI 禁用工具和斜杠命令，不加载项目指令或本地 Skill。
 3. 报告显示模型名、各单元判定、引用行摘要、用时和可用的 token 统计。后端校验引用路径、行号与原文短引，只在最终报告中允许人工确认。报告支持下载 JSON 和 Markdown。看板按已完成单元统计文件和行数，疑似不符合的规范计入发现数。
 4. [内置示例规范](knowledge/controls.json)检查日志个人信息最小化和发布记录可追溯性。分组采用随包规划器的原生默认值。工程层不再按单元数、单元字节数或执行时长提前停止处理。不同任务可并发，实际工作线程数由 Python 的线程池决定。每个任务内部依次核对各单元。仍须为同一数据库运行单个 Web worker，以便管理本地任务状态。
@@ -101,7 +103,8 @@ A01 ? calls 1 events 8 start 09:00:10 end 09:01:10 span 60.0 s
 
 | 方法和路径 | 参数及结果 |
 | --- | --- |
-| GET /health | 可用模式、CodeAgent 的 enabled / ready / reason、阶段、文件大小和保留期 |
+| GET /health | 可用模式、CodeAgent 的 enabled / ready / reason / browser_login、阶段、文件大小和保留期 |
+| POST /codeagent/login/start、/codeagent/login/status、/codeagent/login/cancel | 发起、查询或取消个人授权。要求同源、`X-Sec-Agent: login` 和浏览器会话。仅发起浏览器在等待授权时能取到临时 URL |
 | POST /audits?filename=project.zip&mode=audit&profile=standard | 登记六阶段任务。profile 取 quick、standard、deep |
 | POST /audits?filename=project.zip&mode=codeagent | 提交规范审查，不接受 profile。返回 202 后轮询任务详情。桥接不可用返回 503 |
 | POST /audits?filename=project.zip&mode=threat | 创建模型草稿，不接受 profile |

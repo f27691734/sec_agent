@@ -5,6 +5,7 @@ import {
   FileArchive, FileInput, Github, Inbox, Layers, ListChecks, LoaderCircle, Moon, Plus, Radar, Search, Sun, Upload, X, Zap,
 } from 'lucide-vue-next'
 import AuditReport from './AuditReport.vue'
+import CodeAgentLogin from './CodeAgentLogin.vue'
 import Overview from './Overview.vue'
 import ImportDialog from './ImportDialog.vue'
 import TaskProgress from './TaskProgress.vue'
@@ -31,6 +32,7 @@ const updated = ref('')
 const refreshing = ref(false)
 const saving = ref(false)
 const serviceError = ref('')
+const account = ref()
 const dialog = ref()
 const importDialog = ref()
 const reportView = ref()
@@ -69,6 +71,7 @@ const page = computed(() => route.value.page)
 const scanMode = field('mode', 'standard', [...Object.keys(scanModes), 'codeagent'])
 const agentSelected = computed(() => scanMode.value === 'codeagent')
 const agentBlocked = computed(() => agentSelected.value && !health.value?.codeagent?.ready)
+const promptLogin = computed(() => agentSelected.value && (account.value?.active || account.value?.needsLogin))
 const search = field('q')
 const status = field('status', 'all', Object.keys(labels))
 const retention = computed(() => health.value?.retention_days == null ? '' :
@@ -81,7 +84,7 @@ const limit = computed(() => health.value?.upload_limit_bytes || 0)
 const serviceLabel = computed(() => {
   if (serviceError.value) return '服务离线'
   if (!health.value) return '检查服务'
-  if (health.value.codeagent?.enabled) return health.value.codeagent.ready ? 'CodeAgent 已就绪' : 'CodeAgent 未就绪'
+  if (health.value.codeagent?.enabled) return health.value.codeagent.ready ? '桥接已连接' : '桥接未就绪'
   return '服务已就绪'
 })
 function explain(kind) {
@@ -162,7 +165,7 @@ function onDrop(event) {
 }
 
 async function submit() {
-  if (!selectedFile.value || submitting.value || !health.value || serviceError.value || agentBlocked.value) return
+  if (!selectedFile.value || submitting.value || !health.value || serviceError.value || agentBlocked.value || promptLogin.value) return
   submitting.value = true
   error.value = ''
   try {
@@ -312,7 +315,8 @@ onUnmounted(() => {
         <a :aria-current="!dashboard ? 'page' : null" :href="historyUrl" @click="follow">审计记录</a>
       </nav>
       <div class="toolbar">
-        <button class="service" :title="serviceError || '查看服务状态'" @click="explain('help')">
+        <CodeAgentLogin v-if="health?.codeagent?.browser_login && !serviceError" ref="account" :request="request"/>
+        <button v-else class="service" :title="serviceError || '查看服务状态'" @click="explain('help')">
           <span :class="['indicator', {ready:health && !serviceError && (!health.codeagent?.enabled || health.codeagent.ready)}]"></span>{{ serviceLabel }}
         </button>
         <span class="divider"></span>
@@ -385,14 +389,18 @@ onUnmounted(() => {
                   <span><Bot :size="17" aria-hidden="true"/>CodeAgent 规范审查</span>
                 </label>
               </fieldset>
-              <p v-if="agentSelected" id="scan-mode-note" role="status">{{ agentBlocked ? health?.codeagent?.reason || 'CodeAgent 暂不可用' : '按规范分组，将选中的源码文本发送给已配置的 CodeAgent 模型。' }}</p>
+              <p v-if="promptLogin" id="scan-mode-note" role="status">
+                <button class="small-link" @click="account.open()">使用本人的 CodeAgent 账号完成授权<ArrowUpRight :size="15"/></button>
+              </p>
+              <p v-else-if="agentSelected" id="scan-mode-note" role="status">{{ agentBlocked ? health?.codeagent?.reason || 'CodeAgent 暂不可用' : '按规范分组，将选中的源码文本发送给已配置的 CodeAgent 模型。' }}</p>
               <p v-else id="scan-mode-note">{{ scanMode === 'threat' ? '打开已有威胁模型，或根据项目文件清单生成草稿。' : '六阶段审计由你手动记录进度并提交报告。' }}</p>
               <div v-if="!selectedFile" class="row upload-actions">
                 <button class="button primary" @click="fileInput.click()"><Upload :size="16"/>上传源码包</button>
                 <a class="button secondary" :href="taskUrl('example')" @click="follow">示例报告<ArrowUpRight :size="16"/></a>
               </div>
               <div v-else class="row upload-actions">
-                <button class="button primary" :disabled="submitting || !health || !!serviceError || agentBlocked" @click="submit">
+                <button v-if="promptLogin" class="button primary" @click="account.open()">登录 CodeAgent<ArrowUpRight :size="17"/></button>
+                <button v-else class="button primary" :disabled="submitting || !health || !!serviceError || agentBlocked" @click="submit">
                   <LoaderCircle v-if="submitting" class="spinning" :size="17"/>{{ submitting ? '正在上传…' : agentSelected ? '启动规范审查' : scanMode === 'threat' ? '打开模型草稿' : '创建审计任务' }}
                   <ArrowRight v-if="!submitting" :size="17"/>
                 </button>
@@ -479,6 +487,7 @@ onUnmounted(() => {
         <p class="engine-detail">{{ serviceLabel }}</p>
         <p v-if="serviceError">{{ serviceError }}</p>
         <p>选择或拖入源码包。快速、标准、深度是六阶段审计的三个档位。创建任务后手动记录进度，点击“提交审计结果”关联已有报告。这三个档位不会调用模型。</p>
+        <p v-if="health?.codeagent?.browser_login">在页面右上角打开 CodeAgent 登录，在企业域控页面使用本人账号授权。桥接连接状态与个人账号登录状态分别显示。</p>
         <p v-if="health?.codeagent?.enabled">选择“CodeAgent 规范审查”后，服务会分组审查源码并自动生成报告。{{ health.codeagent.reason }}</p>
         <p v-else-if="health?.codeagent">此服务未启用 CodeAgent。请检查部署镜像和服务器登录目录。</p>
         <p>已有六阶段报告也可直接导入。打开审计记录可查看问题、架构分析、企业规范和覆盖范围，确认问题或下载原件。</p>

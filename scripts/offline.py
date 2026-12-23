@@ -24,7 +24,7 @@ DEPLOY = ROOT / "deploy/codeagent"
 CONFIG = ROOT / "deploy.local.json"
 BUNDLE = "sec-agent-codeagent"
 BACKEND = ("__init__", "archive", "contracts", "dashboard", "main", "sixphase", "threat",
-           "codeagent", "policy", "review", "skill", "activity")
+           "codeagent", "policy", "review", "skill", "activity", "login")
 
 
 def sha256(path: Path):
@@ -147,19 +147,22 @@ def frontend_archive():
     return stream.getvalue()
 
 
-def pack():
+def pack(*, login_hosts="", output_dir=None):
     revision = version()
-    releases = WORK / "releases"
+    WORK.mkdir(parents=True, exist_ok=True)
+    releases = output_dir or WORK / "releases"
     releases.mkdir(parents=True, exist_ok=True)
     output = releases / f"{BUNDLE}-{revision}.tar.gz"
     with tempfile.TemporaryDirectory(dir=WORK) as temp:
         bundle = assemble(Path(temp), windows=False)
         (bundle / "cli/ca_bridge").mkdir(parents=True)
-        for name in ("__init__.py", "cli.py", "server.py", "telemetry.py"):
+        for name in ("__init__.py", "cli.py", "server.py", "telemetry.py", "login.py"):
             shutil.copyfile(ROOT / "ca_bridge" / name, bundle / "cli/ca_bridge" / name)
         for name, relative in (("run.sh", "run.sh"), ("README.md", "README.md"), ("launcher.py", "app/launcher.py")):
             (bundle / relative).write_bytes((DEPLOY / name).read_bytes().replace(b"\r\n", b"\n"))
         (bundle / "revision.txt").write_bytes((revision + "\n").encode())
+        if login_hosts:
+            (bundle / "login-hosts.txt").write_bytes((login_hosts + "\n").encode("ascii"))
         lines = [f"{sha256(p)}  ./{p.relative_to(bundle).as_posix()}\n"
                  for p in sorted(bundle.rglob("*")) if p.is_file()]
         (bundle / "SHA256SUMS").write_bytes("".join(lines).encode())

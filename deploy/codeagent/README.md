@@ -1,11 +1,20 @@
 # Sec Agent 离线部署
 
-适用于已导入 Linux amd64、Python 3.12 基础镜像的 Docker 主机。离线包包含 Web 前端、后端和 Python 依赖。沿用旧版的目录、实例名和数据卷。六阶段审计只登记任务和接收报告，威胁建模支持草稿编辑和确认。这两种模式无需 CLI 登录。启用独立的 CodeAgent 规范审查需要已有的 CLI 登录目录，离线包附带文件规划器和桥接服务。
+适用于已导入 Linux amd64、Python 3.12 基础镜像的 Docker 主机。离线包包含 Web 前端、后端和 Python 依赖。六阶段审计只登记任务和接收报告，威胁建模支持草稿编辑和确认。这两种模式无需 CLI 登录。独立的 CodeAgent 规范审查可使用个人网页登录或已有的 CLI 登录目录。
+
+## 从 Harbor 安装个人版
+
+个人版镜像内的 `/opt/sec-agent-codeagent` 已包含离线包、启动脚本和发布者配置的 `login-hosts.txt`。按发行说明从镜像复制到新目录后，在该目录执行 `bash run.sh up`。若安装时保存了 `image.id`，脚本会使用该本地镜像，显式的 `R0_IMAGE` 优先。
+
+个人版默认创建 `secagent-ca-login` 登录卷和 `secagent-ca-data` 数据卷。SSH 隧道访问本机 8089 端口后，点击“登录 CodeAgent” → “获取登录链接” → “前往域控登录”。在新页面完成本人授权，回到应用等待 CLI 确认。取消本次登录不会注销以前的账号。重建容器后显示“CodeAgent 账号”表示检测到本地凭据，有效性需另行确认。
+
+浏览器登录仅供本人使用。它授权 CLI 使用你的账号，Web 本身没有用户访问控制。脚本要求 `SEC_AGENT_BIND=127.0.0.1`。远程访问可从自己的电脑运行 `ssh -N -L 127.0.0.1:8089:127.0.0.1:8089 user@my-vm`，然后打开 http://127.0.0.1:8089 。若由同机反向代理提供身份验证和 HTTPS，设置 `SEC_AGENT_WEB_ORIGIN=https://my-vm.example.org` 并保留原始 Host 和 Origin。
 
 ## CodeAgent 启用条件
 
-- 默认 `SEC_AGENT_CODEAGENT=auto`。在部署父目录下找到 `login/.cac` 且镜像名不以 `python:` 开头时自动启用。用 `on` 强制启用并在缺少依赖时停止部署，`off` 仅启动 Web。通过 Windows 推送时对应 `deploy.local.json` 的 `codeagent` 字段。
-- 内网镜像须提供 Python 3.12、Node.js 22+ 和 `/home/runner/codeagentcli/codeagent`。设置 `R0_CAC_DIR` 可指定其他服务器登录目录的绝对路径。目录必须非空、容器内属主 UID 10001、权限 0700。不要将登录目录提交到 Git。
+- 默认 `SEC_AGENT_CODEAGENT=auto`。设置登录主机名或找到原有的 `login/.cac` 目录，且镜像名不以 `python:` 开头时自动启用。用 `on` 强制启用，`off` 仅启动 Web。Windows 推送对应 `deploy.local.json` 的 `codeagent` 字段。
+- 镜像须提供 Python 3.12、Node.js 22+ 和 `/home/runner/codeagentcli/codeagent`。网页登录可用 `SEC_AGENT_LOGIN_HOSTS=login.example.org` 指定 HTTPS 登录链接主机名，多个用逗号分隔，优先于 `login-hosts.txt`。不填协议、路径、通配符、验证码或完整 URL。
+- 网页登录默认使用本实例独立卷，允许首次为空。要沿用本人的旧目录，显式设置 `R0_CAC_DIR` 为绝对路径。未启用网页登录时默认沿用上级 `login/.cac`，须非空。两种方式都要求容器内属主 UID 10001、权限 0700。请勿将凭据提交到 Git 或镜像。
 - 仅 CLI 容器挂载登录目录。Web 容器只通过专用网络和启动时随机生成的密钥访问桥接。桥接端口 8091 不发布到宿主机。CLI 经 `R0_NETWORK` 指定的 Docker 网络访问模型，默认为 `bridge`。请确保 CLI 使用受批准的内网模型。
 - 可设置 `AUDIT_CONTROLS_FILE` 指向服务器上的附加规范 JSON 文件，格式与 `app/knowledge/controls.json` 相同。以只读方式挂载，规则编号不得重复。预留的本地 Skill 目录仍由用户管理。
 

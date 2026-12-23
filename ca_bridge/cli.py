@@ -31,7 +31,7 @@ def session_id(raw):
         raise Failure("session_invalid") from None
 
 
-def check_login(home):
+def check_login(home, *, allow_empty=False):
     cac = home / ".cac"
     if cac.is_symlink() or not cac.is_dir():
         raise Failure("cac_mount_missing")
@@ -39,7 +39,7 @@ def check_login(home):
         info = cac.stat()
         if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
             raise Failure("cac_permissions_invalid")
-        if not os.access(cac, os.R_OK | os.W_OK | os.X_OK) or not any(cac.iterdir()):
+        if not os.access(cac, os.R_OK | os.W_OK | os.X_OK) or (not allow_empty and not any(cac.iterdir())):
             raise Failure("cac_empty_or_inaccessible")
     except OSError:
         raise Failure("cac_empty_or_inaccessible") from None
@@ -57,7 +57,7 @@ def preflight():
     binary = shutil.which(os.getenv("AUDIT_CODEAGENT_BIN", "/home/runner/codeagentcli/codeagent"))
     if not binary or os.geteuid() == 0:
         raise Failure("cli_unavailable" if not binary else "root_forbidden")
-    check_login(Path.home())
+    check_login(Path.home(), allow_empty=bool(os.getenv("SEC_AGENT_LOGIN_HOSTS", "").strip()))
     def inspect(flag):
         try:
             return subprocess.run([binary, flag], env=environment(binary), timeout=20,

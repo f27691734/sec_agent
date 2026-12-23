@@ -25,13 +25,15 @@ def check_runtime():
         raise ReviewError("CodeAgent 文本桥接仅支持 controls 规范审查。")
 
 
-def unavailable() -> str | None:
+def unavailable(info=None) -> str | None:
     try:
         check_runtime()
         if not PLANNER.is_file() or not shutil.which("node"):
             raise ReviewError("缺少离线规划组件或 Node.js。")
         load_controls()
-        CodeAgent().health()
+        health = CodeAgent().health()
+        if info is not None:
+            info.update(health)
     except ReviewError as error:
         return str(error)
     return None
