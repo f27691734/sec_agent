@@ -18,6 +18,8 @@ nav{height:66px;max-width:1190px;margin:auto;padding:0 5%;gap:18px}
 .subtitle,.text{font-size:13px;color:var(--soft)}
 .text:hover{color:#000}
 #helpBtn{margin-left:auto}
+.frameless{overflow:hidden}
+.frameless body{height:100vh;overflow:auto;border:1px solid #000}
 .frameless header{--wails-draggable:drag;user-select:none;position:sticky;top:0;z-index:3}
 .frameless nav{padding:0 0 0 24px;height:55px;max-width:none;gap:15px}
 .frameless .brand{font-size:16px;gap:9px}
@@ -34,7 +36,7 @@ nav{height:66px;max-width:1190px;margin:auto;padding:0 5%;gap:18px}
 #windowControls svg{width:14px;height:14px;stroke-width:1.15}
 #maximize .restore,#maximize.maximized .expand{display:none}
 #maximize.maximized .restore{display:block}
-.frameless main{padding-block:clamp(20px,calc((100vh - 654px)/2),76px)}
+.frameless main{padding-block:clamp(20px,calc((100vh - 656px)/2),76px)}
 @media(max-width:760px){.frameless nav{padding-left:14px;gap:9px}#windowControls button{width:40px}}
 main{padding:clamp(22px,calc((100vh - 668px)/2),76px) 5%}
 .layout{max-width:898px;display:grid;grid-template-columns:28% 1fr;gap:7%;margin:auto;align-items:stretch}
