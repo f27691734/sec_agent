@@ -1,0 +1,1741 @@
+diff --git a/installer/README.md b/installer/README.md
+index b53e6c0..4032f07 100644
+--- a/installer/README.md
++++ b/installer/README.md
+@@ -2,20 +2,34 @@
+ 
+ [下载 Windows x64 安装包](https://github.com/f27691734/sec_agent/raw/refs/heads/main/installer/dist/SecAgent-Setup-windows-x64.zip) · [安装包 SHA-256](dist/SHA256SUMS) · [发行镜像构建指南](../docs/personal-release.md)
+ 
+-安装器 1.0.3 使用自定义标题栏、1 像素灰色细边和圆角。Windows 11 在普通窗口下提供原生圆角和阴影，最大化后窗口贴合屏幕边缘。Windows 10 的窗口外沿可能仍为直角。
++安装器 1.0.4 在同一个窗口提供安装和卸载。左侧插画已内置，离线也能显示。窗口使用自定义标题栏、1 像素灰色细边和圆角。Windows 11 在普通窗口下提供原生圆角和阴影，最大化后窗口贴合屏幕边缘。Windows 10 的窗口外沿可能仍为直角。
+ 
+ 适用于 Windows 10/11 x64 和每人一台内网 Linux 服务器或虚拟机。Windows 需要 Microsoft Edge WebView2 运行时。缺少组件时请从公司软件中心安装。安装器以当前用户权限启动，不需要 WSL、Docker Desktop、Python 或 Go。
+ 
+ 拖动顶栏空白处可以移动窗口，双击可以最大化或还原。右上角提供最小化、最大化和关闭。使用 SSH 隧道时可以最小化窗口保持连接。点击“打开 SecLens”会在默认浏览器访问安装完成的服务。
+ 
+-[查看安装器界面预览](https://github.com/f27691734/sec_agent/blob/main/installer/preview.png)（Chromium 使用 Wails 运行库和模拟窗口接口渲染）。
++[安装界面](https://github.com/f27691734/sec_agent/blob/main/installer/preview.png) · [卸载确认](https://github.com/f27691734/sec_agent/blob/main/installer/uninstall.png)（Chromium 使用 Wails 运行库和模拟窗口接口渲染）。
+ 
+ ## 三步安装
+ 
+-1. **连接服务器**。解压 ZIP，双击 `SecAgent-Setup.exe`。填写 IPv4、SSH 端口、账号、密码、工作目录、监听 IP 和服务端口。账号预填 `root`，也可使用已有 Docker 权限的普通账号。无需为安装开启 root 远程登录。先与管理员核对 SSH 主机指纹，确认后才向服务器发送密码。安装器不保存 SSH 密码。
++1. **连接服务器**。解压 ZIP，双击 `SecAgent-Setup.exe`。填写 IPv4、SSH 端口、账号、密码和工作目录。可在“高级设置”选择监听 IP 和服务端口。账号预填 `root`，也可使用已有 Docker 权限的普通账号。无需为安装开启 root 远程登录。先与管理员核对 SSH 主机指纹，确认后才向服务器发送密码。
+ 2. **选择镜像**。粘贴 Harbor 复制的完整发行镜像地址或 `docker pull` 命令。推荐使用仓库摘要。点击“检测连接”，或直接点“开始安装”自动检测。检测由服务器发起。若仓库不可达，会切换到本地上传。可以直接选用可信的单镜像 `docker save` 包（.tar、.tar.gz、.tgz），镜像经 SSH 传给服务器的 Docker，可能更新同名标签。源码压缩包、普通离线应用包和单独的 CodeAgent 基础镜像不适用。
+ 3. **打开网页**。安装器先运行服务健康检查，再显示可复制的访问地址。使用内网直连时请先保存网页口令，进入网站后再进行本人的 CodeAgent 域控登录。
+ 
++## 自动回填与记住密码
++
++再次打开时自动回填上次有效的服务器 IP、SSH 端口和账号、工作目录、监听地址、服务端口和镜像地址。本地镜像包需重新选择。配置保存在当前 Windows 用户的 `%LOCALAPPDATA%\SecLens\config.json`，不写入 EXE。
++
++“记住密码”默认关闭。勾选后，SSH 登录成功才会使用当前 Windows 用户的 DPAPI 加密保存 SSH 密码。下次密码框提示“已保存”，留空即可复用，输入新密码可在登录成功后替换。复用时会检查服务器、SSH 端口、账号和主机指纹。指纹变化时请先向管理员核实。取消勾选可清除已保存的 SSH 密码。请勿分发个人配置文件。网页口令和 CodeAgent 登录信息不会写入该配置。
++
++## 卸载
++
++1. 确认没有需要继续运行的任务。打开同一个 EXE，核对服务器和原工作目录，必要时填写 SSH 密码，点击右上角“卸载”。也可从安装完成页点击“卸载”。
++2. 核对确认框里的账号、服务器和程序目录。点击“取消”或按 Esc 可退出。确认后会中断正在执行的任务，移除本实例的服务容器、专用网络、程序目录及其中的 HTTPS 证书、私钥和网页口令。工作目录、其下的独立 `skills` 目录、Docker 镜像和 Windows 本机配置保留。
++3. **默认保留审计数据和 CodeAgent 登录信息**。在同一服务器上重装会沿用原数据卷。直连模式会生成新网页口令，请妥善保存。若勾选“同时删除审计记录和 CodeAgent 登录信息”并确认，两个数据卷中的上传源码、任务、报告和服务器登录凭据会一并删除，无法恢复。
++
++安装器会在确认前后核对目标。发现陌生文件、资源归属不符或共享数据卷时会停止。旧版安装若已停止且缺少数据卷归属记录，请保留数据，或在原安装目录恢复原服务后再确认卸载。手动部署的实例可能缺少安装标记，安装器不会猜测目录并删除。
++
+ ## 监听地址怎么选
+ 
+ | 选择 | 安装后如何访问 |
+@@ -60,3 +74,5 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags production,wv2runtime.err
+ ```
+ 
+ 在 Linux 上执行 `go build -o /tmp/secagent-installer .` 后，可用 `CHROMIUM_BIN=/usr/bin/chromium python ../tests/installer_browser.py /tmp/secagent-installer` 运行模拟浏览器测试。将 WAILS_RUNTIME 设置为 Wails v2.17.4 模块的 internal/frontend/runtime 目录，还会加载生产版 JS 并模拟原生消息接口，检查窗口操作。Docker 集成测试默认跳过。只在一次性测试主机上显式设置 `SEC_AGENT_SYNTHETIC_DOCKER_SAVE` 指向含模拟 CLI 的个人版 docker save 文件方可运行。该测试会发布 19351 端口，并保留 Docker 镜像和测试卷。
++
++在一次性 Linux 测试环境中，将 `SECLENS_TEST_IMAGE` 设为已导入的模拟发行镜像引用，运行 `go test -v -run '^TestDockerRemoval$' -count=1 .` 验证保留数据卸载、重装和彻底卸载。测试使用独立实例名和 19353 端口。Windows 上运行 `go test -run TestWindowsDPAPIRoundTrip .` 验证当前用户加解密和指纹绑定。
+diff --git a/installer/desktop_windows.go b/installer/desktop_windows.go
+index 228def5..6705c72 100644
+--- a/installer/desktop_windows.go
++++ b/installer/desktop_windows.go
+@@ -29,7 +29,7 @@ func runDesktop(d *desktop) {
+ 	const dwmColorNone = -2 // DWMWA_COLOR_NONE (0xFFFFFFFE as int32)
+ 	err := wails.Run(&options.App{
+ 		Title: "SecLens · 个人版安装",
+-		Width: 1060, Height: 756, MinWidth: 660, MinHeight: 520,
++		Width: 1060, Height: 732, MinWidth: 660, MinHeight: 520,
+ 		Frameless:                        true,
+ 		BackgroundColour:                 options.NewRGB(251, 251, 250),
+ 		EnableFraudulentWebsiteDetection: true,
+@@ -58,7 +58,9 @@ func runDesktop(d *desktop) {
+ 
+ func (d *desktop) confirmClose(ctx context.Context) bool {
+ 	message := ""
+-	if d.stage.Load() != 0 {
++	if d.stage.Load() == 3 {
++		message = "正在卸载，退出可能导致部分文件未清理。确定退出吗？"
++	} else if d.stage.Load() != 0 {
+ 		message = "正在安装，退出会中断传输或部署。确定退出吗？"
+ 	} else if d.mu.TryLock() {
+ 		if d.listener != nil {
+diff --git a/installer/docker_test.go b/installer/docker_test.go
+index ffbe46e..31f2fea 100644
+--- a/installer/docker_test.go
++++ b/installer/docker_test.go
+@@ -103,3 +103,105 @@ func TestPersonalDockerInstall(t *testing.T) {
+ 		t.Fatal(fmt.Sprintf("verify %v %s", err, o))
+ 	}
+ }
++
++// Substitute a fresh instance name only in the embedded scripts under test.
++// Never touch reserved deployment names or pre-existing volumes on this host.
++type testInstance struct{ name string }
++
++func (r testInstance) run(ctx context.Context, s string, in io.Reader) (string, error) {
++	return (localShell{}).run(ctx, strings.ReplaceAll(s, "secagent-ca", r.name), in)
++}
++
++func TestDockerRemoval(t *testing.T) {
++	ref := os.Getenv("SECLENS_TEST_IMAGE")
++	if ref == "" {
++		t.Skip("requires a local synthetic SecLens image")
++	}
++	ctx := context.Background()
++	instance := testInstance{fmt.Sprintf("sl-test-%x", time.Now().UnixNano())}
++	t.Log("temporary instance", instance.name)
++	dir := t.TempDir()
++	s := settings{"127.0.0.1", "root", 22, filepath.Join(dir, "test 'space"), "0.0.0.0", 19353}
++	target := filepath.Join(s.Work, "sec-agent-codeagent")
++	image, err := exec.Command("docker", "image", "inspect", "--format", "{{.Id}}", ref).Output()
++	id := strings.TrimSpace(string(image))
++	if err != nil || !imageID.MatchString(id) {
++		t.Fatal("no synthetic image", err)
++	}
++	defer func() {
++		// Failed assertions must not leave a test service or test credentials behind.
++		if t.Failed() {
++			name := instance.name
++			for _, kind := range []string{"container", "network", "volume"} {
++				args := []string{kind, "ls", "--filter", "label=secagent.ca.instance=" + name, "--format", "{{.Name}}"}
++				if kind == "container" {
++					args = []string{"ps", "-a", "--filter", "label=secagent.ca.instance=" + name, "--format", "{{.Names}}"}
++				}
++				ids, _ := exec.Command("docker", args...).Output()
++				for _, v := range strings.Fields(string(ids)) {
++					if strings.HasPrefix(v, name+"-") {
++						exec.Command("docker", kind, "rm", "-f", v).Run()
++					}
++				}
++			}
++		}
++		if _, err := os.Stat(filepath.Join(target, "access")); err == nil {
++			// Same cleanup as TestPersonalDockerInstall if a test assertion failed.
++			exec.Command("docker", "run", "--rm", "--network", "none", "--pull=never", "--user", "0:0", "--entrypoint", "python",
++				"--mount", "type=bind,src="+target+",dst=/test", id, "-c", "import os; s=os.stat('/test'); os.chown('/test/access',s.st_uid,s.st_gid,follow_symlinks=False)").Run()
++		}
++	}()
++	for _, purge := range []bool{false, true} {
++		if old, err := check(ctx, instance, s); old || err != nil {
++			t.Fatal("preflight", err)
++		}
++		if _, err := deploy(ctx, instance, s, id); err != nil {
++			if log, e := os.ReadFile(filepath.Join(target, "install.log")); e == nil {
++				t.Log(string(log))
++			}
++			t.Fatal(err)
++		}
++		mode := "w"
++		if purge {
++			mode = "r"
++		}
++		for role, path := range map[string]string{"-web": "/data/db/keep", "-cli": "/home/runner/.cac/keep"} {
++			if output, err := exec.Command("docker", "exec", instance.name+role, "python", "-c", "open('"+path+"','"+mode+"').close()").CombinedOutput(); err != nil {
++				t.Fatal("test volume", string(output), err)
++			}
++		}
++		if !purge {
++			// Simulate a 1.0.3 installation with no receipt.
++			if err := os.Remove(filepath.Join(target, "installer.resources")); err != nil {
++				t.Fatal(err)
++			}
++		} else {
++			if err := exec.Command("bash", filepath.Join(target, "manage.sh"), "stop").Run(); err != nil {
++				t.Fatal(err)
++			}
++		}
++		t.Log("installed; purge =", purge)
++		key, err := removeRemote(ctx, instance, s, "", false)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if _, err = removeRemote(ctx, instance, s, strings.Repeat("0", 64), purge); err == nil {
++			t.Fatal("accepted changed target")
++		}
++		if _, err = removeRemote(ctx, instance, s, key, purge); err != nil {
++			t.Fatal(err)
++		}
++		if _, err = os.Stat(target); !os.IsNotExist(err) {
++			t.Fatal("installation left on disk")
++		}
++		for _, suffix := range []string{"-login", "-data"} {
++			_, err := exec.Command("docker", "volume", "inspect", instance.name+suffix).Output()
++			if (err == nil) == purge {
++				t.Fatal("unexpected volume state", suffix, err)
++			}
++		}
++		if err := exec.Command("docker", "network", "inspect", instance.name+"-net").Run(); err == nil {
++			t.Fatal("network remains")
++		}
++	}
++}
+diff --git a/installer/go.mod b/installer/go.mod
+index 6d813f9..68198c7 100644
+--- a/installer/go.mod
++++ b/installer/go.mod
+@@ -5,6 +5,7 @@ go 1.26.12
+ require (
+ 	github.com/wailsapp/wails/v2 v2.17.4
+ 	golang.org/x/crypto v0.62.0
++	golang.org/x/sys v0.51.0
+ )
+ 
+ require (
+@@ -41,7 +42,6 @@ require (
+ 	github.com/xrash/smetrics v0.0.0-20201216005158-039620a65673 // indirect
+ 	golang.org/x/image v0.41.0 // indirect
+ 	golang.org/x/net v0.65.0 // indirect
+-	golang.org/x/sys v0.51.0 // indirect
+ 	golang.org/x/text v0.45.0 // indirect
+ )
+ 
+diff --git a/installer/main.go b/installer/main.go
+index aaf1ed4..6650c5d 100644
+--- a/installer/main.go
++++ b/installer/main.go
+@@ -28,12 +28,19 @@ type desktop struct {
+ 	mu                      sync.Mutex
+ 	ssh                     *connection
+ 	config                  settings
++	profiles                profiles
++	removal                 removal
++	canInstall              bool
++	finished                bool
+ 	listener                net.Listener
+ 	stage                   atomic.Int32
+ 	last                    atomic.Int64
+ }
+ 
+ func (d *desktop) close() {
++	d.finished = false
++	d.canInstall = false
++	d.removal = removal{}
+ 	if d.listener != nil {
+ 		d.listener.Close()
+ 		d.listener = nil
+@@ -51,9 +58,9 @@ func (d *desktop) finish(res result) (result, error) {
+ 		if err != nil {
+ 			return result{}, err
+ 		}
+-	} else {
+-		d.close()
+ 	}
++	d.canInstall = false
++	d.finished = true
+ 	return res, nil
+ }
+ 
+@@ -77,7 +84,7 @@ func (d *desktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+ 		if p == "/" {
+ 			p = "/index.html"
+ 		}
+-		mime := map[string]string{"/index.html": "text/html; charset=utf-8", "/app.js": "text/javascript; charset=utf-8", "/style.css": "text/css; charset=utf-8", "/icon.svg": "image/svg+xml"}[p]
++		mime := map[string]string{"/index.html": "text/html; charset=utf-8", "/app.js": "text/javascript; charset=utf-8", "/style.css": "text/css; charset=utf-8", "/icon.svg": "image/svg+xml", "/layers.svg": "image/svg+xml"}[p]
+ 		if mime == "" {
+ 			http.NotFound(w, r)
+ 			return
+@@ -109,6 +116,23 @@ func (d *desktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+ 		reply(w, map[string]any{"step": d.stage.Load(), "image": d.defaultRef})
+ 		return
+ 	}
++	if r.URL.Path == "/api/preferences" {
++		reply(w, d.profiles.public())
++		return
++	}
++	if r.URL.Path == "/api/save" {
++		var v struct {
++			settings
++			Image  string
++			Forget bool
++		}
++		if json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(&v) != nil || d.profiles.save(v.settings, v.Image, v.Forget) != nil {
++			failure(w, "无法保存设置，请检查本机配置目录权限。")
++			return
++		}
++		reply(w, true)
++		return
++	}
+ 	if !d.mu.TryLock() {
+ 		failure(w, "正在执行上一步，请稍候。")
+ 		return
+@@ -119,9 +143,10 @@ func (d *desktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+ 	if r.URL.Path == "/api/connect" {
+ 		var v struct {
+ 			settings
+-			Password, Fingerprint string
++			Password, Fingerprint      string
++			Remember, Saved, Uninstall bool
+ 		}
+-		if json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(&v) != nil || v.Password == "" {
++		if json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(&v) != nil {
+ 			failure(w, "请输入 SSH 登录信息。")
+ 			return
+ 		}
+@@ -129,9 +154,21 @@ func (d *desktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+ 			failure(w, err.Error())
+ 			return
+ 		}
++		if v.Saved {
++			var err error
++			// The web view cannot override the pinned host key for a saved credential.
++			v.Password, v.Fingerprint, err = d.profiles.passwordFor(v.settings)
++			if err != nil || !v.Remember {
++				failure(w, "保存的密码不可用，请取消记住密码后重新输入。")
++				return
++			}
++		}
++		if v.Password == "" {
++			failure(w, "请输入 SSH 密码。")
++			return
++		}
+ 		d.close()
+ 		c, fp, err := connect(ctx, v.settings, v.Password, v.Fingerprint)
+-		v.Password = ""
+ 		if err != nil {
+ 			failure(w, err.Error())
+ 			return
+@@ -140,13 +177,24 @@ func (d *desktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+ 			reply(w, map[string]string{"key": fp})
+ 			return
+ 		}
++		if err := d.profiles.authenticated(v.settings, v.Password, v.Fingerprint, v.Remember); err != nil {
++			c.Close()
++			failure(w, "本机无法保存设置或加密密码。请检查用户目录权限，或取消记住密码后重试。")
++			return
++		}
++		v.Password = ""
++		d.config, d.ssh = v.settings, c
++		if v.Uninstall {
++			d.prepareRemoval(ctx, w)
++			return
++		}
+ 		existing, err := check(ctx, c, v.settings)
+ 		if err != nil {
+-			c.Close()
++			d.close()
+ 			failure(w, err.Error())
+ 			return
+ 		}
+-		d.config, d.ssh = v.settings, c
++		d.canInstall = !existing
+ 		if existing {
+ 			res, err := d.finish(result{URL: d.config.origin(), Existing: true})
+ 			if err != nil {
+@@ -168,6 +216,25 @@ func (d *desktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+ 		failure(w, "SSH 连接已关闭，请返回上一步重新连接。")
+ 		return
+ 	}
++	switch r.URL.Path {
++	case "/api/cancel-uninstall":
++		d.removal = removal{}
++		if !d.canInstall && !d.finished {
++			d.close()
++		}
++		reply(w, true)
++		return
++	case "/api/prepare-uninstall":
++		d.prepareRemoval(ctx, w)
++		return
++	case "/api/uninstall":
++		d.confirmRemoval(ctx, w, r)
++		return
++	}
++	if !d.canInstall {
++		failure(w, "请先检查安装目录。")
++		return
++	}
+ 	ref := strings.TrimSpace(r.Header.Get("X-Image"))
+ 	switch r.URL.Path {
+ 	case "/api/check":
+@@ -211,6 +278,8 @@ func (d *desktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+ 
+ func main() {
+ 	d := &desktop{token: randomSecret()}
++	d.profiles.path = profilePath()
++	d.profiles.load()
+ 	if exe, err := os.Executable(); err == nil {
+ 		if b, err := os.ReadFile(filepath.Join(filepath.Dir(exe), "image.txt")); err == nil {
+ 			if ref := strings.TrimSpace(string(b)); imageRef.MatchString(ref) && len(ref) <= 512 {
+diff --git a/installer/profile.go b/installer/profile.go
+new file mode 100644
+index 0000000..eb340a6
+--- /dev/null
++++ b/installer/profile.go
+@@ -0,0 +1,131 @@
++package main
++
++import (
++	"encoding/json"
++	"errors"
++	"fmt"
++	"os"
++	"path/filepath"
++	"sync"
++)
++
++// Only the desktop process sees the protected blob. The web view gets a flag,
++// never the saved password (including when clicking the eye icon).
++type profile struct {
++	settings
++	Image       string
++	Fingerprint string `json:",omitempty"`
++	Sealed      []byte `json:",omitempty"`
++}
++
++type profiles struct {
++	mu   sync.Mutex
++	path string
++	last profile
++}
++
++func (p *profiles) load() {
++	if p.path == "" {
++		return
++	}
++	b, err := os.ReadFile(p.path)
++	var v profile
++	if err == nil && json.Unmarshal(b, &v) == nil && v.validate() == nil {
++		if len(v.Image) > 512 || !imageRef.MatchString(v.Image) {
++			v.Image = ""
++		}
++		p.last = v
++	}
++}
++
++func (p *profiles) public() map[string]any {
++	p.mu.Lock()
++	defer p.mu.Unlock()
++	v := p.last
++	return map[string]any{"server": v.settings, "image": v.Image, "saved": len(v.Sealed) > 0 && v.Fingerprint != "", "canRemember": p.path != ""}
++}
++
++func (p *profiles) write(v profile) error {
++	if p.path != "" {
++		if err := os.MkdirAll(filepath.Dir(p.path), 0700); err != nil {
++			return err
++		}
++		file, err := os.CreateTemp(filepath.Dir(p.path), ".profile-*")
++		if err != nil {
++			return err
++		}
++		defer os.Remove(file.Name())
++		err = json.NewEncoder(file).Encode(v)
++		if e := file.Close(); err == nil {
++			err = e
++		}
++		if err != nil {
++			return err
++		}
++		if err = os.Rename(file.Name(), p.path); err != nil {
++			return err
++		}
++	}
++	p.last = v
++	return nil
++}
++
++func sameSSH(a, b settings) bool {
++	return a.Host == b.Host && a.User == b.User && a.SSHPort == b.SSHPort
++}
++
++func (p *profiles) save(s settings, image string, forget bool) error {
++	p.mu.Lock()
++	defer p.mu.Unlock()
++	v := p.last
++	if forget || (s.validate() == nil && !sameSSH(v.settings, s)) {
++		v.Sealed = nil
++		v.Fingerprint = ""
++	}
++	if s.validate() == nil {
++		v.settings = s
++	}
++	if image == "" || (len(image) <= 512 && imageRef.MatchString(image)) {
++		v.Image = image
++	}
++	return p.write(v)
++}
++
++func (v profile) binding() []byte {
++	return []byte(fmt.Sprintf("SecLens/SSH/%s/%d/%s/%s", v.Host, v.SSHPort, v.User, v.Fingerprint))
++}
++
++func (p *profiles) authenticated(s settings, password, fingerprint string, remember bool) error {
++	p.mu.Lock()
++	defer p.mu.Unlock()
++	v := profile{settings: s, Image: p.last.Image}
++	if remember {
++		if p.path == "" || fingerprint == "" || password == "" {
++			return errors.New("cannot save credentials")
++		}
++		v.Fingerprint = fingerprint
++		secret := []byte(password)
++		defer clear(secret)
++		blob, err := protect(secret, v.binding(), false)
++		if err != nil {
++			return err
++		}
++		v.Sealed = blob
++	}
++	return p.write(v)
++}
++
++func (p *profiles) passwordFor(s settings) (string, string, error) {
++	p.mu.Lock()
++	defer p.mu.Unlock()
++	v := p.last
++	if !sameSSH(v.settings, s) || v.Fingerprint == "" || len(v.Sealed) == 0 {
++		return "", "", errors.New("no matching SSH credential")
++	}
++	b, err := protect(v.Sealed, v.binding(), true)
++	if err != nil {
++		return "", "", err
++	}
++	defer clear(b)
++	return string(b), v.Fingerprint, nil
++}
+diff --git a/installer/profile_preview.go b/installer/profile_preview.go
+new file mode 100644
+index 0000000..1fec973
+--- /dev/null
++++ b/installer/profile_preview.go
+@@ -0,0 +1,11 @@
++//go:build !windows
++
++package main
++
++import "errors"
++
++// The loopback UI test harness never persists passwords or user data.
++func profilePath() string { return "" }
++func protect(_, _ []byte, _ bool) ([]byte, error) {
++	return nil, errors.New("Windows DPAPI unavailable")
++}
+diff --git a/installer/profile_test.go b/installer/profile_test.go
+new file mode 100644
+index 0000000..c2f2423
+--- /dev/null
++++ b/installer/profile_test.go
+@@ -0,0 +1,79 @@
++package main
++
++import (
++	"bytes"
++	"encoding/json"
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func TestSaveAndReopenProfile(t *testing.T) {
++	path := filepath.Join(t.TempDir(), "SecLens", "config.json")
++	p := profiles{path: path}
++	s := settings{"192.0.2.10", "root", 2222, "/opt/项目 A", "0.0.0.0", 8099}
++	const image = "registry.example.org/test/agent-base:1.0"
++	const password = "test-ssh-password"
++	if err := p.save(s, image, false); err != nil {
++		t.Fatal(err)
++	}
++	if err := p.authenticated(s, password, "SHA256:abc", false); err != nil {
++		t.Fatal(err)
++	}
++	data, err := os.ReadFile(path)
++	if err != nil || bytes.Contains(data, []byte(password)) || bytes.Contains(data, []byte("Sealed")) {
++		t.Fatal("unexpected password storage", err)
++	}
++	reopened := profiles{path: path}
++	reopened.load()
++	if reopened.last.settings != s || reopened.last.Image != image || reopened.public()["saved"] != false {
++		t.Fatal("wrong restored settings")
++	}
++	if err := reopened.save(s, "", false); err != nil || reopened.last.Image != "" {
++		t.Fatal("image not cleared", err)
++	}
++	if err := reopened.save(s, "https://user:password@example.org", false); err != nil || reopened.last.Image != "" {
++		t.Fatal("invalid reference stored", err)
++	}
++}
++
++func TestCredentialScopeAndForgetting(t *testing.T) {
++	s := settings{"192.0.2.10", "root", 22, "/opt/a", "127.0.0.1", 8089}
++	for _, field := range []string{"host", "account", "sshPort", "forget", "work"} {
++		t.Run(field, func(t *testing.T) {
++			path := filepath.Join(t.TempDir(), "config.json")
++			p := profiles{path: path}
++			if err := p.write(profile{settings: s, Fingerprint: "fixture", Sealed: []byte("private")}); err != nil {
++				t.Fatal(err)
++			}
++			b, err := json.Marshal(p.public())
++			if err != nil || bytes.Contains(b, []byte("Sealed")) || bytes.Contains(b, []byte("fixture")) {
++				t.Fatal("credential material exposed to webview")
++			}
++			next := s
++			switch field {
++			case "host":
++				next.Host = "192.0.2.12"
++			case "account":
++				next.User = "other"
++			case "sshPort":
++				next.SSHPort = 2222
++			case "work":
++				next.Work = "/opt/b"
++			case "forget":
++				next.Work = "" // forgetting works even with invalid form values
++			}
++			if err := p.save(next, "", field == "forget"); err != nil {
++				t.Fatal(err)
++			}
++			reopened := profiles{path: path}
++			reopened.load()
++			if reopened.public()["saved"] != (field == "work") {
++				t.Fatal("incorrect secret lifetime")
++			}
++			if field != "work" && (reopened.last.Fingerprint != "" || len(reopened.last.Sealed) != 0) {
++				t.Fatal("credential not cleared")
++			}
++		})
++	}
++}
+diff --git a/installer/profile_windows.go b/installer/profile_windows.go
+new file mode 100644
+index 0000000..568b3bc
+--- /dev/null
++++ b/installer/profile_windows.go
+@@ -0,0 +1,37 @@
++package main
++
++import (
++	"os"
++	"path/filepath"
++	"unsafe"
++
++	"golang.org/x/sys/windows"
++)
++
++func profilePath() string {
++	if base, err := os.UserCacheDir(); err == nil && filepath.IsAbs(base) {
++		return filepath.Join(base, "SecLens", "config.json")
++	}
++	return ""
++}
++
++// DPAPI is scoped to the current Windows user; additional entropy binds a
++// stored password to the endpoint and verified SSH host key.
++func protect(data, binding []byte, decrypt bool) ([]byte, error) {
++	in := windows.DataBlob{Size: uint32(len(data)), Data: unsafe.SliceData(data)}
++	entropy := windows.DataBlob{Size: uint32(len(binding)), Data: unsafe.SliceData(binding)}
++	var out windows.DataBlob
++	var err error
++	if decrypt {
++		err = windows.CryptUnprotectData(&in, nil, &entropy, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &out)
++	} else {
++		err = windows.CryptProtectData(&in, nil, &entropy, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &out)
++	}
++	if err != nil {
++		return nil, err
++	}
++	defer windows.LocalFree(windows.Handle(unsafe.Pointer(out.Data)))
++	result := unsafe.Slice(out.Data, out.Size)
++	defer clear(result)
++	return append([]byte(nil), result...), nil
++}
+diff --git a/installer/profile_windows_test.go b/installer/profile_windows_test.go
+new file mode 100644
+index 0000000..316b570
+--- /dev/null
++++ b/installer/profile_windows_test.go
+@@ -0,0 +1,31 @@
++package main
++
++import (
++	"bytes"
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func TestWindowsDPAPIRoundTrip(t *testing.T) {
++	s := settings{"192.0.2.10", "root", 22, "/opt/a", "127.0.0.1", 8089}
++	const password = "test-password-测试"
++	p := profiles{path: filepath.Join(t.TempDir(), "config.json")}
++	if err := p.authenticated(s, password, "SHA256:fixture", true); err != nil {
++		t.Fatal(err)
++	}
++	data, err := os.ReadFile(p.path)
++	if err != nil || bytes.Contains(data, []byte(password)) {
++		t.Fatal("plaintext or missing file", err)
++	}
++	reopened := profiles{path: p.path}
++	reopened.load()
++	value, key, err := reopened.passwordFor(s)
++	if err != nil || value != password || key != "SHA256:fixture" {
++		t.Fatal("decryption failed", err)
++	}
++	reopened.last.Fingerprint = "SHA256:different"
++	if _, _, err := reopened.passwordFor(s); err == nil {
++		t.Fatal("ignored changed SSH key")
++	}
++}
+diff --git a/installer/setup.sh b/installer/setup.sh
+index cd17498..dbc88b5 100644
+--- a/installer/setup.sh
++++ b/installer/setup.sh
+@@ -52,4 +52,9 @@ mv -Tn -- "$stage" "$target"
+ cd -- "$target"
+ bash manage.sh up </dev/null > install.log 2>&1 || fail start
+ bash manage.sh status </dev/null >> install.log 2>&1 || fail start
++# Record resource identities for safe removal even after manage.sh stop.
++{
++  docker network inspect -f '{{.Id}}' secagent-ca-net
++  docker volume inspect -f '{{.Name}} {{.CreatedAt}} {{index .Labels "secagent.ca.instance"}}' secagent-ca-data secagent-ca-login
++} > installer.resources
+ echo ok
+diff --git a/installer/ui/app.js b/installer/ui/app.js
+index aec64c8..3fcc99b 100644
+--- a/installer/ui/app.js
++++ b/installer/ui/app.js
+@@ -11,7 +11,7 @@ if (!shell) {
+   $('windowControls').hidden = false
+   $('minimize').onclick = () => shell.WindowMinimise()
+   $('maximize').onclick = () => shell.WindowToggleMaximise()
+-  $('closeWindow').onclick = () => shell.Quit()
++  $('closeWindow').onclick = async () => { if (loaded) await save(); shell.Quit() }
+   $('titlebar').ondblclick = event => {
+     if (!event.target.closest('button, #windowControls')) shell.WindowToggleMaximise()
+   }
+@@ -29,9 +29,8 @@ if (!shell) {
+   })
+   resize()
+ }
+-const panels = ['server', 'source', 'waiting', 'done']
++const panels = ['server', 'source', 'waiting', 'done', 'removed']
+ let offline = false, checked = '', imageFile, busy = false, toastTimer
+-const labels = Array.from(document.querySelectorAll('li'))
+ const note = msg => {
+   $('error').textContent = msg
+   $('error').hidden = !msg
+@@ -40,14 +39,8 @@ const note = msg => {
+ function show(panel, error = '') {
+   note(error)
+   panels.forEach(id => $(id).hidden = panel !== id)
+-  const pos = panel === 'server' ? 0 : panel === 'done' ? 2 : 1
+-  labels.forEach((li, i) => {
+-    const done = i < pos || panel === 'done'
+-    li.classList.toggle('finished', done)
+-    li.firstChild.textContent = done ? '✓' : i+1
+-    if (i === pos) li.setAttribute('aria-current','step')
+-    else li.removeAttribute('aria-current')
+-  })
++  $('uninstall').hidden = !['server','done'].includes(panel)
++  document.querySelector('h1').textContent = panel === 'removed' || (panel==='waiting' && $('waitingNote').hidden) ? '卸载 SecLens' : '安装 SecLens'
+ }
+ function toast(text) {
+   clearTimeout(toastTimer)
+@@ -80,8 +73,65 @@ function bindNote() {
+ }
+ $('bind').onchange = $('host').oninput = bindNote
+ bindNote()
+-$('helpBtn').onclick = () => $('manual').showModal()
+-$('dismiss').onclick = () => $('manual').close()
++function expand(open) {
++  $('advanced').hidden = !open
++  $('options').setAttribute('aria-expanded', String(open))
++  if (open) $('connect').scrollIntoView({block:'nearest'})
++}
++$('options').onclick = () => expand($('advanced').hidden)
++$('port').oninvalid = () => expand(true)
++
++// Never fill a password from disk into a DOM field. It is used inside Go only.
++let saved = false, saving = Promise.resolve(), saveTimer, loaded = false
++function savedPassword(value) {
++  saved = value
++  $('password').required = !value
++  $('password').placeholder = value ? '已保存 · 输入可替换' : '输入密码'
++  $('reveal').hidden = value && !$('password').value
++}
++$('password').oninput = () => { $('reveal').hidden = saved && !$('password').value }
++async function restore(fill) {
++  const p = await api('preferences')
++  if (fill && p.server?.Host) {
++    const s = p.server
++    $('host').value = s.Host
++    $('sshPort').value = s.SSHPort
++    $('user').value = s.User
++    $('work').value = s.Work
++    $('port').value = s.Port
++    $('bind').value = s.Bind === s.Host && s.Bind !== '127.0.0.1' ? 'host' : s.Bind
++    bindNote()
++  }
++  if (fill && p.image) $('ref').value = p.image
++  $('remember').closest('label').hidden = !p.canRemember
++  $('remember').checked = p.saved
++  savedPassword(p.saved)
++}
++function save(forget = false) {
++  clearTimeout(saveTimer)
++  if (!loaded) return saving
++  const profile = {...settings(), image:ref(), forget}
++  saving = saving.then(() => api('save', profile)).catch(e => note(e.message))
++  return saving
++}
++for (const id of ['host','sshPort','user','work','bind','port','ref']) {
++  $(id).addEventListener('input', () => {
++    if (['host','sshPort','user'].includes(id) && saved) {
++      savedPassword(false)
++      $('remember').checked = false
++    }
++    clearTimeout(saveTimer)
++    saveTimer = setTimeout(() => save(), 220)
++  })
++  $(id).addEventListener('change', () => save())
++}
++$('remember').onchange = async () => {
++  if (!$('remember').checked) {
++    savedPassword(false)
++    await save(true)
++    await restore(false)
++  }
++}
+ $('reveal').onclick = () => {
+   const mask = $('password').type === 'text'
+   $('password').type = mask ? 'password' : 'text'
+@@ -108,21 +158,91 @@ function mode(local) {
+ }
+ $('online').onclick = () => mode(false)
+ $('local').onclick = () => mode(true)
+-$('server').onsubmit = async e => {
+-  e.preventDefault()
+-  if (busy) return
++function updatePurgeNote() {
++  $('purgeNote').textContent = $('purge').checked ?
++    '将删除上传的源码、报告和服务器上的登录凭据，无法恢复。' : '默认保留，删除后无法恢复。'
++}
++$('purge').onchange = updatePurgeNote
++function confirmRemoval(plan) {
++  return new Promise(resolve => {
++    const dlg = $('removeDialog')
++    $('removePeer').textContent = plan.peer
++    $('removePath').textContent = plan.path
++    $('purge').checked = false
++    updatePurgeNote()
++    dlg.returnValue = ''
++    dlg.onclose = () => resolve(dlg.returnValue === 'remove')
++    $('dismiss').onclick = $('cancelRemove').onclick = () => dlg.close()
++    $('confirmRemove').onclick = () => dlg.close('remove')
++    dlg.showModal()
++  })
++}
++async function uninstall(plan) {
++  if (!plan.ticket) throw new Error('未能确认安装目录。')
++  if (!await confirmRemoval(plan)) {
++    await api('cancel-uninstall')
++    return
++  }
++  $('waitingNote').hidden = true
++  show('waiting')
++  $('progressTitle').textContent = '正在卸载'
++  $('progressText').textContent = '正在核对安装目录并移除服务，请保持窗口打开。'
++  $('progress').removeAttribute('value')
++  try {
++    const res = await api('uninstall', {ticket:plan.ticket, purge:$('purge').checked})
++    if (!res.removed) throw new Error('未能确认卸载结果，请检查服务器。')
++    $('removedDetail').textContent = res.purged ? '程序、审计记录和服务器上的 CodeAgent 登录信息已删除。' :
++      '已移除程序。审计记录和 CodeAgent 登录信息已保留在服务器上。'
++    show('removed')
++  } catch (e) {
++    show('server',e.message)
++  } finally {
++    $('waitingNote').hidden = false
++    $('webPassword').value = ''
++    $('webPassword').type = 'password'
++    $('showPass').setAttribute('aria-label','显示网页口令')
++    $('url').value = ''
++    $('open').removeAttribute('href')
++  }
++}
++$('returnHome').onclick = () => {
++  imageFile = null
++  $('archive').value = ''
++  $('fileLabel').textContent = '点击选择或拖入镜像包'
++  $('fileMeta').textContent = '支持 .tar、.tar.gz、.tgz'
++  mode(false)
++  show('server')
++}
++$('server').onsubmit = e => { e.preventDefault(); connect(false) }
++$('uninstall').onclick = () => connect(true)
++async function connect(removing) {
++  if (busy || !loaded) return
++  const existing = removing && !$('done').hidden
++  if (!existing && !$('server').reportValidity()) return
+   busy = true
+   note('')
+   const s = settings()
+-  const controls = Array.from($('server').elements)
++  const controls = [...$('server').elements, $('uninstall')]
+   controls.forEach(el => el.disabled = true)
+-  const label = $('connect').firstChild
+-  label.nodeValue = '正在连接…'
++  const label = removing ? $('uninstall').lastChild : $('connect').firstChild
++  label.nodeValue = removing ? '正在检查…' : '正在连接…'
+   try {
+-    let res = await api('connect', {...s,password:$('password').value})
++    if (existing) {
++      await uninstall(await api('prepare-uninstall'))
++      return
++    }
++    await save()
++    const request = fingerprint => api('connect', {...s,password:$('password').value,
++      saved:saved && !$('password').value,remember:$('remember').checked,uninstall:removing,fingerprint})
++    let res = await request()
+     if (res.key) {
+       if (!await askForKey(res.key)) return
+-      res = await api('connect', {...s,password:$('password').value,fingerprint:res.key})
++      res = await request(res.key)
++    }
++    $('password').value = ''
++    if (removing) {
++      await uninstall(res)
++      return
+     }
+     if (res.url) { complete(res); return }
+     if (!res.ready) throw new Error('未能确认连接。')
+@@ -137,8 +257,9 @@ $('server').onsubmit = async e => {
+     $('password').value = ''
+     $('password').type = 'password'
+     $('reveal').setAttribute('aria-label','显示密码')
++    try { await restore(false) } catch (err) { note(err.message) }
+     controls.forEach(el => el.disabled = false)
+-    label.nodeValue = '连接并检查'
++    label.nodeValue = removing ? '卸载' : '连接并检查'
+     busy = false
+   }
+ }
+@@ -271,13 +392,17 @@ document.querySelectorAll('[data-copy]').forEach(btn => btn.onclick = async () =
+ async function heartbeat(first=false) {
+   try {
+     const state = await api('state')
+-    if (first && state.image && !$('ref').value) $('ref').value = state.image
++    if (first) {
++      if (state.image) $('ref').value = state.image
++      await restore(true)
++      loaded = true
++    }
+     if (state.step === 2 && !$('waiting').hidden) {
+       $('progressTitle').textContent = '正在启动服务'
+       $('progressText').textContent = '校验安装文件并检查服务健康状态…'
+       $('progress').removeAttribute('value')
+     }
+   } catch (e) { if (first || !$('done').hidden && $('url').value.startsWith('http:')) note(e.message) }
+-  setTimeout(heartbeat,$('waiting').hidden ? 10000 : 1200)
++  setTimeout(() => heartbeat(!loaded),$('waiting').hidden ? 10000 : 1200)
+ }
+ heartbeat(true)
+diff --git a/installer/ui/index.html b/installer/ui/index.html
+index 7cafe3a..849db34 100644
+--- a/installer/ui/index.html
++++ b/installer/ui/index.html
+@@ -11,16 +11,16 @@
+ <svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+   <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+   <symbol id="tick" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+-  <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 5 2.25c-1 .75-2 1-2 2.5M12 17h.01"/></symbol>
++  <symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 14q0 1 1 1h10q1 0 1-1l1-14M10 10v7m4-7v7"/></symbol>
++  <symbol id="sliders" viewBox="0 0 24 24"><path d="M2 5h4m4 0h12M2 12h12m4 0h4M2 19h6m4 0h10"/><circle cx="8" cy="5" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="19" r="2"/></symbol>
+   <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12Q12-3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+-  <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 15v2"/></symbol>
+   <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></symbol>
+   <symbol id="upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></symbol>
+   <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+ </svg>
+ <header id="titlebar"><nav>
+-  <div class="brand"><img src="/icon.svg" alt="" draggable="false">SecLens</div><span class="bar"></span><span class="subtitle">个人版安装</span>
+-  <button type="button" id="helpBtn" class="text"><svg><use href="#help"/></svg>使用帮助</button>
++  <div class="brand"><img src="/icon.svg" alt="" draggable="false">SecLens</div>
++  <button type="button" id="uninstall" class="text"><svg><use href="#trash"/></svg>卸载</button>
+   <div id="windowControls" role="group" aria-label="窗口控制" hidden>
+     <button id="minimize" aria-label="最小化" title="最小化"><svg viewBox="0 0 16 16"><path d="M2 8.5h12"/></svg></button>
+     <button id="maximize" aria-label="最大化" title="最大化">
+@@ -34,30 +34,12 @@
+ <div class="layout">
+   <aside>
+     <h1>安装 SecLens</h1>
+-    <p>在自己的 Linux 服务器上<br>部署个人工作空间。</p>
+-    <ol>
+-      <li aria-current="step"><span>1</span>连接服务器</li>
+-      <li><span>2</span>选择镜像</li>
+-      <li><span>3</span>完成安装</li>
+-    </ol>
+-    <svg class="art" viewBox="0 0 242 165" aria-hidden="true">
+-      <defs>
+-        <pattern id="dots" width="11" height="11" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="0.85" fill="#d2d2cc"/></pattern>
+-        <g id="layer"><path fill="#f1f1ee" d="M42 61v12l77 38 77-38V61"/><path fill="#fbfbfa" d="M42 61l77-38 77 38-77 38z"/><path d="M119 99v12m-69-41 14 7m110-1 12-6"/><circle cx="106" cy="99" r="1.5" fill="#51514d"/></g>
+-      </defs>
+-      <rect x="0" y="0" width="242" height="165" fill="url(#dots)"/>
+-      <g stroke="#ababa4" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.15">
+-        <use href="#layer" y="40"/><use href="#layer" y="16"/><use href="#layer" y="-8"/>
+-        <g transform="translate(119 53) scale(1.63 .8) translate(-16 -16)" stroke="none">
+-          <path d="M4.2 14.1V7Q4.2 4.2 7 4.2H14.1M27.8 17.9V25Q27.8 27.8 25 27.8H17.9" fill="none" stroke="#969692" stroke-width="4.4" stroke-linecap="round"/>
+-          <circle cx="16" cy="16" r="5.4" fill="#969692"/>
+-        </g>
+-      </g>
+-    </svg>
++    <p>在你的服务器上部署个人工作空间</p>
++    <img src="/layers.svg" class="art" alt="" draggable="false">
+   </aside>
+   <section class="panel">
+     <form id="server" autocomplete="off">
+-      <h2>连接服务器</h2><p class="desc">请输入目标服务器的 SSH 登录信息。</p>
++      <h2>连接服务器</h2>
+       <div class="grid ip">
+         <label>服务器 IP<input required id="host" placeholder="例如 192.168.1.10" inputmode="decimal" maxlength="15" spellcheck="false"></label>
+         <label>SSH 端口<input required id="sshPort" type="number" value="22" min="1" max="65535"></label>
+@@ -67,13 +49,15 @@
+         <label>SSH 密码<span class="secret"><input required id="password" placeholder="输入密码" type="password" autocomplete="new-password" maxlength="2048"><button type="button" class="icon" id="reveal" aria-label="显示密码"><svg><use href="#eye"/></svg></button></span></label>
+       </div>
+       <label>工作目录<input required id="work" value="/opt/sec-agent" spellcheck="false" maxlength="1024"></label>
+-      <hr>
++      <label class="check"><input id="remember" type="checkbox">记住密码</label>
++      <div id="advanced" hidden>
+       <div class="grid ip">
+         <label>监听 IP<select id="bind"><option value="127.0.0.1">127.0.0.1　仅本机 · SSH 隧道</option><option value="host">服务器 IP　指定网卡</option><option value="0.0.0.0">0.0.0.0　全部网卡</option></select></label>
+         <label>服务端口<input required id="port" type="number" min="1" max="65535" value="8089"></label>
+       </div>
+       <p id="bindNote" class="note"></p>
+-      <div class="actions"><small><svg><use href="#lock"/></svg>密码仅用于本次连接</small><button class="primary" id="connect">连接并检查<svg><use href="#arrow"/></svg></button></div>
++      </div>
++      <div class="actions"><button type="button" id="options" aria-controls="advanced" aria-expanded="false" class="text"><svg><use href="#sliders"/></svg>高级设置<svg viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></svg></button><button class="primary" id="connect">连接并检查<svg><use href="#arrow"/></svg></button></div>
+     </form>
+     <section id="source" hidden>
+       <h2>选择镜像</h2><p class="desc connected"><i></i><span id="peer"></span></p>
+@@ -93,7 +77,7 @@
+     <section id="waiting" hidden>
+       <div class="ring"></div><h2 id="progressTitle">正在安装</h2>
+       <p class="desc" id="progressText" role="status"></p><progress id="progress"></progress>
+-      <p class="note">请保持窗口打开，服务通过健康检查后会显示访问地址。</p>
++      <p id="waitingNote" class="note">请保持窗口打开，服务通过健康检查后会显示访问地址。</p>
+     </section>
+     <section id="done" hidden>
+       <div class="complete"><svg><use href="#tick"/></svg></div>
+@@ -107,17 +91,27 @@
+       <p class="note" id="endNote"></p>
+       <div class="actions"><button id="copyURL" data-copy="url" class="secondary">复制地址</button><a id="open" target="_blank" rel="noreferrer noopener" class="primary">打开 SecLens<svg><use href="#arrow"/></svg></a></div>
+     </section>
++    <section id="removed" hidden>
++      <div class="complete"><svg><use href="#tick"/></svg></div>
++      <h2>卸载完成</h2><p class="desc" id="removedDetail"></p>
++      <div class="actions"><button class="secondary" id="returnHome">返回</button></div>
++    </section>
+     <div id="error" role="alert" hidden></div>
+   </section>
+ </div>
+ </main>
+ <dialog id="verify"><h2>确认服务器身份</h2><p>请与服务器管理员核对 SSH 主机密钥指纹。确认后才会发送密码。</p><code id="key"></code><div class="actions"><button id="reject" class="secondary">取消</button><button id="confirm" class="primary">指纹一致，继续</button></div></dialog>
+-<dialog id="manual">
+-  <button class="icon" aria-label="关闭帮助" id="dismiss"><svg><use href="#close"/></svg></button>
+-  <h2>安装前准备</h2>
+-  <h3>服务器</h3><p>Linux x86_64、Docker Engine、Bash。使用已有 Docker 权限的账号即可，无需为此开启 root 远程登录。请核对 SSH 主机指纹。</p>
+-  <h3>镜像</h3><p>使用 SecLens 个人版发行镜像。在线拉取沿用服务器已有的 Docker 登录。访问不了仓库时，可直接选择本地 docker save 文件。</p>
+-  <h3>访问和重连</h3><p>仅本机模式自动创建 SSH 隧道，请保持窗口开启。重新启动安装器，输入相同的服务器和安装设置即可连接已有服务。内网直连需要支持 HTTPS 的新版镜像，请限制可访问的网段。</p>
++<dialog id="removeDialog" aria-labelledby="removeTitle">
++  <button class="icon" aria-label="关闭" id="dismiss"><svg><use href="#close"/></svg></button>
++  <h2 id="removeTitle">卸载 SecLens？</h2>
++  <p>将停止服务并移除服务器上的程序，正在运行的任务会中断。</p>
++  <dl>
++    <dt>服务器</dt><dd id="removePeer"></dd>
++    <dt>目录</dt><dd id="removePath"></dd>
++  </dl>
++  <label class="check"><input type="checkbox" id="purge">同时删除审计记录和 CodeAgent 登录信息</label>
++  <div class="note" id="purgeNote" role="status">默认保留，删除后无法恢复。</div>
++  <div class="actions"><button id="cancelRemove" class="secondary" autofocus>取消</button><button id="confirmRemove" class="primary">确认卸载</button></div>
+ </dialog>
+ <div id="toast" hidden role="status"></div>
+ </body></html>
+diff --git a/installer/ui/layers.svg b/installer/ui/layers.svg
+new file mode 100644
+index 0000000..fe5e8d5
+--- /dev/null
++++ b/installer/ui/layers.svg
+@@ -0,0 +1,52 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 460" fill="none">
++  <defs>
++    <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse">
++      <circle cx="10" cy="10" r="1" fill="#b4b4af"/>
++    </pattern>
++    <radialGradient id="falloff">
++      <stop offset=".55" stop-color="white"/>
++      <stop offset="1" stop-color="white" stop-opacity="0"/>
++    </radialGradient>
++    <mask id="fade"><ellipse cx="220" cy="230" rx="294" ry="268" fill="url(#falloff)"/></mask>
++    <linearGradient id="rim">
++      <stop stop-color="#d9d9d6"/>
++      <stop offset=".07" stop-color="white"/>
++      <stop offset=".28" stop-color="#e5e5e4"/>
++      <stop offset=".47" stop-color="#dadad8"/>
++      <stop offset=".54" stop-color="#fafaf9"/>
++      <stop offset=".62" stop-color="white"/>
++      <stop offset=".95" stop-color="#ededeb"/>
++      <stop offset="1" stop-color="#d5d5d4"/>
++    </linearGradient>
++    <linearGradient id="surface" x2=".7" y2="1">
++      <stop stop-color="#e4e3e0"/>
++      <stop offset=".33" stop-color="#fdfdfc"/>
++      <stop offset=".62" stop-color="#eeedec"/>
++      <stop offset="1" stop-color="white"/>
++    </linearGradient>
++    <linearGradient id="shine" x2="0" y2="1">
++      <stop stop-color="#d1d0cc"/><stop offset=".54" stop-color="#e6e5e2"/><stop offset=".57" stop-color="white"/><stop offset="1" stop-color="white"/>
++    </linearGradient>
++    <linearGradient id="ink" x2=".2" y2="1">
++      <stop stop-color="#242422"/><stop offset="1" stop-color="#595956"/>
++    </linearGradient>
++    <filter id="blur" x="-50%" y="-100%" width="200%" height="300%"><feGaussianBlur stdDeviation="19"/></filter>
++    <path id="top" d="M74 131 198 60 Q220 48 242 60L366 131 Q403 152 366 172L242 242Q220 254 198 242L74 172Q37 152 74 131Z"/>
++    <g id="plate">
++      <path fill="url(#rim)" stroke="#dededa" d="M55.5 151v13Q55 174 74 185L198 255Q220 267 242 255L366 185Q385 174 384.5 164V151"/>
++      <use href="#top" fill="url(#surface)" stroke="url(#shine)" stroke-width="2"/>
++    </g>
++    <g id="shade"><use href="#top" fill="#373530" opacity=".21" filter="url(#blur)"/></g>
++  </defs>
++  <rect width="440" height="460" fill="url(#dots)" mask="url(#fade)" opacity=".53"/>
++  <use href="#shade" y="174"/>
++  <use href="#plate" y="142"/>
++  <use href="#shade" y="104"/>
++  <use href="#plate" y="71"/>
++  <use href="#shade" y="37"/>
++  <use href="#plate"/>
++  <g transform="translate(220 151) scale(3.45 2.0) translate(-16 -16)">
++    <path d="M4.2 14.1V7Q4.2 4.2 7 4.2H14.1M27.8 17.9V25Q27.8 27.8 25 27.8H17.9" stroke="url(#ink)" stroke-width="4.4" stroke-linecap="round"/>
++    <circle cx="16" cy="16" r="5.4" fill="#30302f"/>
++  </g>
++</svg>
+diff --git a/installer/ui/style.css b/installer/ui/style.css
+index ae4d5c5..0db0c4b 100644
+--- a/installer/ui/style.css
++++ b/installer/ui/style.css
+@@ -14,10 +14,9 @@ header{border-bottom:1px solid var(--line);background:#fff}
+ nav{height:66px;max-width:1190px;margin:auto;padding:0 5%;gap:18px}
+ .brand{font-size:18px;font-weight:650;letter-spacing:-.45px;gap:10px}
+ .brand img{width:30px}
+-.bar{height:18px;width:1px;background:#dadad5}
+-.subtitle,.text{font-size:13px;color:var(--soft)}
++.text{font-size:13px;color:var(--soft)}
+ .text:hover{color:#000}
+-#helpBtn{margin-left:auto}
++#uninstall{margin-left:auto}
+ .frameless{overflow:hidden;background:transparent;contain:paint}
+ .frameless body{height:100vh;overflow:auto;background:var(--base)}
+ .frameless:not(.maximized) body{border:1px solid #b6b6b6;border-radius:8px}
+@@ -25,8 +24,8 @@ nav{height:66px;max-width:1190px;margin:auto;padding:0 5%;gap:18px}
+ .frameless nav{padding:0 0 0 24px;height:55px;max-width:none;gap:15px}
+ .frameless .brand{font-size:16px;gap:9px}
+ .frameless .brand img{width:26px}
+-.frameless #helpBtn,#windowControls{--wails-draggable:no-drag}
+-.frameless #helpBtn{padding:6px 4px;font-size:12px;gap:6px}
++.frameless #uninstall,#windowControls{--wails-draggable:no-drag}
++.frameless #uninstall{padding:6px 4px;font-size:12px;gap:6px}
+ #windowControls{display:flex;align-items:center;height:100%;color:var(--soft)}
+ #windowControls:before{content:"";width:1px;height:17px;margin-right:6px;background:var(--line)}
+ #windowControls button{width:46px;height:100%;cursor:default;border-radius:0}
+@@ -37,24 +36,18 @@ nav{height:66px;max-width:1190px;margin:auto;padding:0 5%;gap:18px}
+ #windowControls svg{width:14px;height:14px;stroke-width:1.15}
+ #maximize .restore,.maximized #maximize .expand{display:none}
+ .maximized #maximize .restore{display:block}
+-.frameless main{padding-block:clamp(20px,calc((100vh - 656px)/2),76px)}
+ @media(max-width:760px){.frameless nav{padding-left:14px;gap:9px}#windowControls button{width:40px}}
+-main{padding:clamp(22px,calc((100vh - 668px)/2),76px) 5%}
+-.layout{max-width:898px;display:grid;grid-template-columns:28% 1fr;gap:7%;margin:auto;align-items:stretch}
+-aside{padding:20px 0 28px;display:flex;flex-direction:column;align-items:flex-start}
+-h1{font-size:clamp(25px,3vw,32px);line-height:1.35;letter-spacing:-1.25px;font-weight:650}
++main{min-height:calc(100vh - 68px);display:grid;align-items:center;padding:32px 5%}
++.frameless main{min-height:calc(100vh - 58px)}
++.layout{width:100%;max-width:960px;display:grid;grid-template-columns:32% minmax(0,1fr);gap:6%;margin:auto}
++aside{padding:18px 0 12px;display:flex;flex-direction:column;align-items:flex-start}
++h1{font-size:clamp(26px,3.1vw,34px);line-height:1.35;letter-spacing:-1.1px;font-weight:650}
+ aside p,.desc{color:var(--muted);line-height:1.7}
+-aside p{margin:12px 0 38px}
+-ol{padding:0;list-style:none;display:grid;gap:25px}
+-li{display:flex;align-items:center;gap:12px;position:relative;color:#83837d}
+-li span,.complete{display:grid;place-items:center;background:var(--base);border-radius:50%;width:28px;height:28px;border:1px solid #d9d9d3;font-size:13px;font-variant-numeric:tabular-nums}
+-li[aria-current]{font-weight:600;color:var(--text)}
+-li[aria-current] span{background:var(--text);color:white;border-color:var(--text)}
+-li:not(:last-child):after{content:"";position:absolute;background:#dcdcd6;height:17px;top:32px;width:1px;left:14px}
+-li.finished span,.complete{color:var(--green);background:#e9f1eb;border-color:#d1e3d6}
+-.art{margin-top:auto;padding-top:32px;display:block;width:95%;height:auto;stroke:none}
++aside p{margin:10px 0 24px;font-size:15px}
++.art{margin:auto 0;display:block;width:100%;height:auto;user-select:none}
++.complete{display:grid;place-items:center;border-radius:50%;border:1px solid #d1e3d6;color:var(--green);background:#e9f1eb}
+ .panel,dialog{border:1px solid var(--line);background:white;border-radius:18px;box-shadow:0 4px 12px #25251903,0 1px 2px #25251903;padding:32px 36px;min-width:0}
+-.panel{min-height:534px;display:flex;flex-direction:column}
++.panel{min-height:532px;display:flex;flex-direction:column}
+ .panel>form,.panel>section{flex:1;display:flex;flex-direction:column;animation:show .25s ease}
+ h2{font-size:21px;font-weight:640;letter-spacing:-.55px}
+ .desc{margin:5px 0 24px;font-size:13px}
+@@ -74,7 +67,27 @@ select{cursor:pointer;font-size:13px}
+ .secret .icon{position:absolute;right:4px;top:4px}
+ #showPass{right:38px}
+ #webPassword{padding-right:74px}
+-hr{width:100%;border:0;border-top:1px solid var(--line);margin:23px 0 20px}
++#server h2{margin-bottom:24px}
++#server .grid{margin-bottom:20px;gap:20px}
++#server label{font-size:14px;font-weight:500}
++#server .actions{border-top:1px solid var(--line);padding-top:24px}
++#server .check{margin:22px 0 28px;color:var(--soft);font-weight:400}
++.check{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:14px;font-weight:400}
++.check input{margin:0;width:16px;height:16px;accent-color:var(--text);cursor:pointer;flex:none}
++#options{font-size:14px;gap:9px}
++#options[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
++#advanced{margin-bottom:24px}
++#uninstall:hover{color:var(--danger)}
++#uninstall:disabled{cursor:default}
++#removeDialog{width:min(490px,92vw);padding:30px}
++#removeDialog dl{display:grid;grid-template-columns:max-content 1fr;gap:9px 22px;padding:16px 19px;margin:18px 0 22px;background:#f7f7f6;border-radius:10px}
++#removeDialog dt{color:var(--muted)}
++#removeDialog dd{margin:0;overflow-wrap:anywhere}
++#removeDialog .note{margin:4px 0 0 26px}
++#removeDialog .actions{justify-content:flex-end;gap:12px}
++#confirmRemove{background:#af2929}
++#confirmRemove:hover{background:#942121}
++#purge{accent-color:#af2929}
+ .note,small,.drop span{font-size:12px;font-weight:400;color:var(--muted);line-height:1.75}
+ #bindNote{margin-top:-8px}
+ small{gap:5px}
+@@ -120,12 +133,12 @@ dialog{width:min(440px,92vw);color:var(--text);padding:26px}
+ dialog[open]{animation:show .22s ease}
+ dialog::backdrop{background:#1d1d1b45;backdrop-filter:blur(3px)}
+ dialog p{line-height:1.8;font-size:13px;color:var(--soft);margin:10px 0 15px}
+-dialog h3{font-size:14px;margin-top:16px}
+ dialog .icon{float:right}
+ #toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);background:var(--text);color:white;border-radius:10px;padding:10px 18px;font-size:13px}
+ @keyframes show{from{opacity:0;transform:translateY(5px)}}
+ @keyframes spin{to{transform:rotate(360deg)}}
+ @keyframes slide{to{background-position:-200% 0}}
+-@media(max-width:800px){.layout{gap:4%;grid-template-columns:26% 1fr}.panel{padding:25px}}
+-@media(max-width:700px){.layout{display:block}.art,aside p,aside h1,.bar,.subtitle{display:none}aside{padding:0 0 22px}ol{display:flex;width:100%;justify-content:space-evenly;gap:4px}li{font-size:12px;gap:5px}li span{width:22px;height:22px}li:after{display:none}main{padding:22px 4%}.panel{padding:21px;min-height:0}.ip{grid-template-columns:1fr 80px}.grid{gap:10px}.actions{flex-wrap:wrap}#waiting{padding:50px 0}small{font-size:11px}input,select{padding-inline:8px}#server .actions{justify-content:flex-end}#server small{margin-right:auto}}
++@media(max-width:900px){.layout{gap:4%;grid-template-columns:30% minmax(0,1fr)}.panel{padding:25px}aside p{font-size:13px}.ip{grid-template-columns:minmax(0,1fr) 90px}}
++@media(max-width:730px){.layout{display:block;max-width:590px}aside{display:none}main{padding:20px 4%}.panel{padding:21px;min-height:0}.ip{grid-template-columns:minmax(0,1fr) 80px}.grid,#server .grid{gap:10px}.actions{flex-wrap:wrap}#waiting{padding:50px 0}input,select{padding-inline:8px}}
++@media(max-height:650px){main{padding-block:17px}.panel{min-height:0;padding-block:23px}#server h2{margin-bottom:15px}#server .grid{margin-bottom:12px}#server .check{margin:16px 0}#server .actions{padding-top:15px}}
+ @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+diff --git a/installer/uninstall.go b/installer/uninstall.go
+new file mode 100644
+index 0000000..91a3be2
+--- /dev/null
++++ b/installer/uninstall.go
+@@ -0,0 +1,94 @@
++package main
++
++import (
++	"context"
++	_ "embed"
++	"encoding/json"
++	"errors"
++	"io"
++	"net/http"
++	"regexp"
++	"time"
++)
++
++//go:embed uninstall.sh
++var uninstallScript string
++
++var removalID = regexp.MustCompile("^[a-f0-9]{64}$")
++
++type removal struct {
++	token, identity string
++	expires         time.Time
++}
++
++func removeRemote(ctx context.Context, r remote, s settings, expected string, purge bool) (string, error) {
++	if err := s.validate(); err != nil {
++		return "", err
++	}
++	mode := "action=preview\npurge=no\n"
++	if expected != "" {
++		if !removalID.MatchString(expected) {
++			return "", errors.New("卸载确认信息无效，请重新连接。")
++		}
++		mode = "action=remove\nexpected=" + expected + "\npurge=no\n"
++		if purge {
++			mode += "purge=yes\n"
++		}
++	}
++	out, err := r.run(ctx, vars(s)+mode+uninstallScript, nil)
++	if err == nil && ((expected == "" && removalID.MatchString(out)) || (expected != "" && out == "ok")) {
++		return out, nil
++	}
++	msg := map[string]string{
++		"absent":    "未找到安装目录，请检查服务器和工作目录。",
++		"directory": "安装目录无法验证，或没有写入权限。请检查工作目录和安装标记。",
++		"extra":     "安装目录中还有其他文件，请先备份并移出，再重试。",
++		"docker":    "无法访问 Docker，请检查服务和账号权限。",
++		"conflict":  "容器挂载、镜像或资源标签与当前安装不符，已停止卸载。",
++		"shared":    "数据卷或网络正在被其他容器使用，已停止卸载。",
++		"detached":  "无法确认已分离的数据卷归属。请保留数据，或先恢复原实例再卸载。",
++		"changed":   "确认后服务器资源发生变化，请重新连接并核对。",
++		"access":    "无法安全清理 HTTPS 文件，请核对访问目录、权限和原发行镜像。",
++		"partial":   "卸载未完成，请检查服务器上的剩余资源后重试。",
++	}[out]
++	if msg == "" {
++		msg = "无法确认卸载状态，请检查 SSH 连接、Docker 权限和安装目录。"
++	}
++	return "", errors.New(msg)
++}
++
++// Bind the confirmation to one verified SSH connection and its read-only
++// inventory. No path, resource name or SSH credential is taken on confirm.
++func (d *desktop) prepareRemoval(ctx context.Context, w http.ResponseWriter) {
++	d.removal = removal{}
++	id, err := removeRemote(ctx, d.ssh, d.config, "", false)
++	if err != nil {
++		if !d.finished && !d.canInstall {
++			d.close()
++		}
++		failure(w, err.Error())
++		return
++	}
++	d.removal = removal{randomSecret(), id, time.Now().Add(5 * time.Minute)}
++	reply(w, map[string]string{"ticket": d.removal.token, "peer": d.config.User + "@" + d.config.Host, "path": d.config.Work + "/sec-agent-codeagent"})
++}
++
++func (d *desktop) confirmRemoval(ctx context.Context, w http.ResponseWriter, r *http.Request) {
++	var v struct {
++		Ticket string
++		Purge  bool
++	}
++	plan := d.removal
++	d.removal = removal{}
++	if json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&v) != nil || v.Ticket == "" || plan.token != v.Ticket || !plan.expires.After(time.Now()) {
++		failure(w, "卸载确认已失效，请重新检查服务器。")
++		return
++	}
++	d.stage.Store(3)
++	defer d.close()
++	if _, err := removeRemote(ctx, d.ssh, d.config, plan.identity, v.Purge); err != nil {
++		failure(w, err.Error())
++		return
++	}
++	reply(w, map[string]bool{"removed": true, "purged": v.Purge})
++}
+diff --git a/installer/uninstall.sh b/installer/uninstall.sh
+new file mode 100644
+index 0000000..11ad99f
+--- /dev/null
++++ b/installer/uninstall.sh
+@@ -0,0 +1,149 @@
++# Embedded, executed over the verified SSH connection. The preview and the
++# confirmed action both inventory the same resources before any mutation.
++set -euo pipefail
++fail() { printf '%s\n' "$1"; exit 1; }
++target="$base/sec-agent-codeagent"
++[[ -d $target ]] || fail absent
++cd -P -- "$target" || fail directory
++[[ $PWD == "$target" && -w . && -w .. ]] || fail directory
++for item in installer.info image.id manage.sh run.sh SHA256SUMS app/launcher.py cli/ca_bridge/login.py; do
++  [[ -f $item && ! -L $item ]] || fail directory
++done
++[[ -d app && -d cli && ! -L app && ! -L cli && ! -L access && ! -L installer.resources ]] || fail directory
++image=$(<image.id)
++[[ $image =~ ^sha256:[0-9a-f]{64}$ && -s installer.info ]] || fail directory
++# Never descend into a bind mount or an operator's additional files.
++while read -r _ _ _ _ raw _; do
++  printf -v mount '%b' "$raw"
++  [[ $mount != "$target" && $mount != "$target/"* ]] || fail directory
++done < /proc/self/mountinfo
++shopt -s dotglob nullglob
++for item in *; do
++  case "$item" in
++    app|cli|access|SHA256SUMS|README.md|run.sh|revision.txt|login-hosts.txt|image.id|installer.info|installer.resources|install.log|manage.sh) ;;
++    *) fail extra ;;
++  esac
++  [[ ! -L "$item" ]] || fail directory
++done
++# Only files listed in the installed package may be removed from app and cli.
++files=$(find ./app ./cli ! -type d -print | LC_ALL=C sort) || fail extra
++known=$(cut -c67- SHA256SUMS | LC_ALL=C sort) || fail extra
++extra=$(LC_ALL=C comm -23 <(printf '%s\n' "$files") <(printf '%s\n' "$known")) || fail extra
++[[ -z $extra ]] || fail extra
++
++instance=secagent-ca
++web="$instance-web"
++cli="$instance-cli"
++net="$instance-net"
++data="$instance-data"
++login="$instance-login"
++docker version --format '{{.Server.Version}}' >/dev/null || fail docker
++names=$(docker ps -a --format '{{.Names}}') || fail docker
++ids=()
++cliID=
++for name in "$web" "$cli"; do
++  if ! grep -Fxq -- "$name" <<<"$names"; then continue; fi
++  id=$(docker container inspect -f '{{.Id}}' "$name") || fail conflict
++  [[ $id =~ ^[0-9a-f]{64}$ ]] || fail conflict
++  stamp=$(docker container inspect -f '{{index .Config.Labels "secagent.ca.instance"}} {{.Image}}' "$id")
++  [[ $stamp == "$instance $image" ]] || fail conflict
++  mounts=$(docker container inspect -f '{{range .Mounts}}{{.Destination}} {{.Type}} {{if eq .Type "bind"}}{{.Source}}{{else}}{{.Name}}{{end}}{{println}}{{end}}' "$id")
++  if [[ $name == "$web" ]]; then
++    grep -Fxq "/data volume $data" <<<"$mounts" || fail conflict
++    grep -Fxq "/app bind $target/app" <<<"$mounts" || fail conflict
++  else
++    grep -Fxq "/bridge bind $target/cli" <<<"$mounts" || fail conflict
++    grep -Fxq "/home/runner/.cac volume $login" <<<"$mounts" || fail conflict
++    cliID=$id
++  fi
++  ids+=("$id")
++done
++
++nets=$(docker network ls --format '{{.Name}}') || fail docker
++netID=
++if grep -Fxq "$net" <<<"$nets"; then
++  netID=$(docker network inspect -f '{{.Id}}' "$net")
++  [[ $(docker network inspect -f '{{index .Labels "secagent.ca.instance"}}' "$netID") == "$instance" ]] || fail conflict
++  connected=$(docker network inspect -f '{{range $id, $v := .Containers}}{{$id}} {{end}}' "$netID")
++  for id in $connected; do
++    [[ " ${ids[*]} " == *" $id "* ]] || fail shared
++  done
++fi
++
++vols=$(docker volume ls --format '{{.Name}}') || fail docker
++volumes=()
++stampVolume() { docker volume inspect -f '{{.Name}} {{.CreatedAt}} {{index .Labels "secagent.ca.instance"}}' "$1"; }
++stamps=()
++for v in "$data" "$login"; do
++  if ! grep -Fxq "$v" <<<"$vols"; then continue; fi
++  stamp=$(stampVolume "$v")
++  [[ $stamp == "$v "*' '"$instance" ]] || fail conflict
++  users=$(docker ps -aq --no-trunc --filter "volume=$v") || fail docker
++  for id in $users; do
++    [[ " ${ids[*]} " == *" $id "* ]] || fail shared
++  done
++  # Older installers have no receipt. Require a matching mount in that case.
++  if [[ $purge == yes && -z $users ]]; then
++    [[ -f installer.resources ]] && grep -Fxq "$stamp" installer.resources || fail detached
++  fi
++  volumes+=("$v")
++  stamps+=("$stamp")
++done
++if [[ -n $netID && ${#ids[@]} == 0 ]]; then
++  if [[ ! -f installer.resources ]] || ! grep -Fxq "$netID" installer.resources; then
++    netID=""  # no evidence this detached network belongs to this directory
++  fi
++fi
++identity=$(printf '%s\n' "$(stat -c '%d:%i' .)" "$image" "${ids[@]}" "$netID" "${stamps[@]}" | sha256sum | cut -d' ' -f1)
++if [[ $action == preview ]]; then echo "$identity"; exit 0; fi
++[[ $action == remove && $identity == "$expected" ]] || fail changed
++
++# The original installer makes the access directory private to UID 10001.
++# A non-root SSH account may need that same UID to unlink the three TLS files.
++if [[ -d access && ( ! -w access || ! -x access || ! -r access ) ]]; then
++  [[ $(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.title"}}' "$image") == 'Sec Agent' ]] || fail access
++  helper=(docker run --rm --pull=never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 10001:10001 --mount "type=bind,src=$target/access,dst=/out" --entrypoint python "$image" -I -c)
++  "${helper[@]}" 'import os, sys
++if os.stat("/out").st_uid != os.getuid(): sys.exit(1)
++for name in os.listdir("/out"):
++    if name not in {"key.pem","cert.pem","password"} or not os.path.isfile("/out/"+name) or os.path.islink("/out/"+name): sys.exit(1)' || fail access
++elif [[ -d access ]]; then
++  for file in access/*; do
++    case "$file" in access/key.pem|access/cert.pem|access/password) ;; *) fail extra ;; esac
++    [[ -f $file && ! -L $file ]] || fail extra
++  done
++fi
++# Save the validated resource identities so an interrupted removal is retryable.
++if [[ -n $cliID ]]; then
++  receipt=$(mktemp ./.receipt.XXXXXXXX)
++  printf '%s\n' "$netID" "${stamps[@]}" > "$receipt"
++  mv -T -- "$receipt" installer.resources
++fi
++for id in "${ids[@]}"; do
++  docker stop "$id" >/dev/null && docker rm "$id" >/dev/null || fail partial
++done
++if [[ -n $netID ]]; then docker network rm "$netID" >/dev/null || fail partial; fi
++if [[ -d access ]]; then
++  if [[ -n ${helper[0]:-} ]]; then
++    "${helper[@]}" 'import os
++for name in ("key.pem","cert.pem","password"):
++    try: os.unlink("/out/"+name)
++    except FileNotFoundError: pass' || fail partial
++  else
++    rm -f -- access/key.pem access/cert.pem access/password || fail partial
++  fi
++  rmdir -- access || fail partial
++fi
++if [[ $purge == yes ]]; then
++  for i in "${!volumes[@]}"; do
++    v=${volumes[i]}
++    [[ $(stampVolume "$v") == "${stamps[i]}" ]] || fail changed
++    docker volume rm "$v" >/dev/null || fail partial
++  done
++fi
++# Only remove the fixed program tree. Never delete the chosen working directory.
++[[ $(pwd -P) == "$target" ]] || fail changed
++rm -r --one-file-system -- app cli || fail partial
++rm -f -- README.md SHA256SUMS run.sh revision.txt login-hosts.txt image.id installer.info installer.resources install.log manage.sh || fail partial
++rmdir -- "$target" || fail partial
++echo ok
+diff --git a/installer/uninstall_test.go b/installer/uninstall_test.go
+new file mode 100644
+index 0000000..95783a7
+--- /dev/null
++++ b/installer/uninstall_test.go
+@@ -0,0 +1,81 @@
++package main
++
++import (
++	"context"
++	"io"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++	"time"
++)
++
++func TestPreviewNeverPurges(t *testing.T) {
++	s := settings{"192.0.2.20", "root", 22, "/opt/a", "127.0.0.1", 8089}
++	id := strings.Repeat("b", 64)
++	preview := stub(func(cmd string, _ io.Reader) (string, error) {
++		if !strings.Contains(cmd, "action=preview\npurge=no\n") || strings.Contains(cmd, "purge=yes\n") {
++			t.Fatal("purge in preview")
++		}
++		return id, nil
++	})
++	if got, err := removeRemote(context.Background(), preview, s, "", true); got != id || err != nil {
++		t.Fatal("preview failed", err)
++	}
++	if _, err := removeRemote(context.Background(), nil, s, "bad", true); err == nil {
++		t.Fatal("invalid id accepted")
++	}
++}
++
++func TestRequireFreshRemovalTicket(t *testing.T) {
++	for _, tc := range []struct {
++		token string
++		ttl   time.Duration
++	}{{"valid", -time.Second}, {"other", time.Minute}, {"", time.Minute}} {
++		d := desktop{removal: removal{"valid", strings.Repeat("a", 64), time.Now().Add(tc.ttl)}}
++		w := httptest.NewRecorder()
++		req := httptest.NewRequest("POST", "/api/uninstall", strings.NewReader("{\"ticket\":\""+tc.token+"\",\"purge\":true}"))
++		d.confirmRemoval(context.Background(), w, req)
++		if !strings.Contains(w.Body.String(), "失效") || d.removal.token != "" {
++			t.Fatal("ticket not rejected and consumed")
++		}
++	}
++}
++
++func TestRefuseAmbiguousDirectory(t *testing.T) {
++	if os.PathSeparator != '/' {
++		t.Skip("requires Linux shell")
++	}
++	dir := t.TempDir()
++	s := settings{"192.0.2.20", "root", 22, dir, "127.0.0.1", 8089}
++	target := filepath.Join(dir, "sec-agent-codeagent")
++	original := filepath.Join(dir, "original")
++	if err := os.Mkdir(original, 0700); err != nil {
++		t.Fatal(err)
++	}
++	if err := os.Symlink(original, target); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := removeRemote(context.Background(), localShell{}, s, "", false); err == nil || !strings.Contains(err.Error(), "无法验证") {
++		t.Fatal("symlink accepted", err)
++	}
++	if err := os.Remove(target); err != nil {
++		t.Fatal(err)
++	}
++	for _, name := range []string{"installer.info", "image.id", "manage.sh", "run.sh", "SHA256SUMS", "app/launcher.py", "cli/ca_bridge/login.py", "unrelated"} {
++		path := filepath.Join(target, name)
++		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(path, []byte("sha256:"+strings.Repeat("a", 64)), 0600); err != nil {
++			t.Fatal(err)
++		}
++	}
++	if _, err := removeRemote(context.Background(), localShell{}, s, strings.Repeat("a", 64), true); err == nil || !strings.Contains(err.Error(), "其他文件") {
++		t.Fatal("extra files not protected", err)
++	}
++	if _, err := os.Stat(filepath.Join(target, "unrelated")); err != nil {
++		t.Fatal(err)
++	}
++}
+diff --git a/installer/windows.json b/installer/windows.json
+index f945a7d..882814e 100644
+--- a/installer/windows.json
++++ b/installer/windows.json
+@@ -9,12 +9,12 @@
+     "use-common-controls-v6": true
+   }}},
+   "RT_VERSION": {"#1": {"0000": {
+-    "fixed": {"file_version": "1.0.3.0", "product_version": "1.0.3.0"},
++    "fixed": {"file_version": "1.0.4.0", "product_version": "1.0.4.0"},
+     "info": {"0804": {
+       "FileDescription": "SecLens 个人版安装器",
+-      "FileVersion": "1.0.3.0",
++      "FileVersion": "1.0.4.0",
+       "ProductName": "SecLens Installer",
+-      "ProductVersion": "1.0.3",
++      "ProductVersion": "1.0.4",
+       "InternalName": "SecAgent-Setup",
+       "OriginalFilename": "SecAgent-Setup.exe"
+     }}
+diff --git a/tests/installer_browser.py b/tests/installer_browser.py
+index b4a021b..3d5b101 100644
+--- a/tests/installer_browser.py
++++ b/tests/installer_browser.py
+@@ -4,11 +4,11 @@ import subprocess
+ import sys
+ from pathlib import Path
+ 
+-from playwright.sync_api import sync_playwright
++from playwright.sync_api import expect, sync_playwright
+ 
+ 
+ def exercise(browser, url, offline, runtime_dir=None):
+-    context = browser.new_context(viewport={"width": 1060, "height": 746},
++    context = browser.new_context(viewport={"width": 1060, "height": 732},
+                                   permissions=["clipboard-read", "clipboard-write"])
+     page = context.new_page()
+     page.set_default_timeout(5000)
+@@ -42,6 +42,7 @@ def exercise(browser, url, offline, runtime_dir=None):
+               return
+             }
+             window.actions.push(msg)
++            if (msg === 'Q') document.body.dataset.quit = 'yes'
+             if (msg === 'Wt') {
+               window.maximized = !window.maximized
+               window.dispatchEvent(new Event('resize'))
+@@ -49,15 +50,44 @@ def exercise(browser, url, offline, runtime_dir=None):
+           }}
+         """)
+ 
++    prefs = {"canRemember": True, "saved": False}
++    removals = []
++
+     def mock(route):
+         req = route.request
+         key = req.url.split("/")[-1]
+         if key == "state":
+             route.continue_()
+             return
++        if key == "preferences":
++            route.fulfill(json=prefs)
++            return
++        if key == "save":
++            v = req.post_data_json
++            assert "password" not in v
++            if v.get("forget"):
++                prefs["saved"] = False
++            route.fulfill(json=True)
++            return
++        if key == "prepare-uninstall":
++            route.fulfill(json={"ticket": "handle", "peer": "root@192.0.2.20", "path": "/data/test dir/sec-agent-codeagent"})
++            return
++        if key == "cancel-uninstall":
++            route.fulfill(json=True)
++            return
++        if key == "uninstall":
++            p = req.post_data_json
++            assert p["ticket"] == "handle"
++            removals.append(p["purge"])
++            route.fulfill(json={"removed": True, "purged": p["purge"]})
++            return
+         calls.append(key)
+         if key == "connect":
+             p = req.post_data_json
++            if p.get("uninstall"):
++                assert p["password"] == "" and p["saved"] and p["remember"]
++                route.fulfill(json={"ticket": "handle", "peer": "root@192.168.1.10", "path": "/opt/sec-agent/sec-agent-codeagent"})
++                return
+             assert p["host"] == "192.0.2.20" and p["user"] == "root" and p["password"] == "fixture"
+             assert p["bind"] == ("0.0.0.0" if offline else "127.0.0.1")
+             assert p["work"] == "/data/test dir"
+@@ -105,15 +135,17 @@ def exercise(browser, url, offline, runtime_dir=None):
+         assert frame_style() == normal_frame
+         assert page.is_visible("#maximize .expand")
+         page.click("#minimize")
+-        page.click("#helpBtn")
+-        page.click("#dismiss")
++        assert page.is_visible("#uninstall")
+         assert page.evaluate("window.actions.filter(x => x === 'Wt' || x === 'Wm')") == ["Wt", "Wt", "Wm"]
+     else:
+         assert not page.is_visible("#windowControls")
++    assert not page.is_checked("#remember")
+     page.fill("#host", "192.0.2.20")
+     page.fill("#password", "fixture")
+     page.fill("#work", "/data/test dir")
++    assert page.is_hidden("#advanced")
+     if offline:
++        page.click("#options")
+         page.select_option("#bind", "0.0.0.0")
+     page.click("#connect")
+     page.click("#confirm")
+@@ -138,13 +170,58 @@ def exercise(browser, url, offline, runtime_dir=None):
+     if runtime_dir:
+         assert page.evaluate("window.copied") == target
+         page.click("#open")
+-        page.click("#closeWindow")
+-        assert page.evaluate("window.actions.slice(-2)") == ["BO:" + target + "/", "Q"]
++        assert page.evaluate("window.actions.at(-1)") == "BO:" + target + "/"
+     else:
+         assert page.evaluate("navigator.clipboard.readText()") == target
+     assert not errors, errors
+     if os.environ.get("INSTALLER_SCREENSHOTS"):
+         page.screenshot(path=str(Path(os.environ["INSTALLER_SCREENSHOTS"]) / f"access-{offline}.png"))
++    # The same SSH connection can be used from the completion screen.
++    page.click("#uninstall")
++    page.locator("#removeDialog").wait_for()
++    assert not page.is_checked("#purge")
++    page.check("#purge")
++    expect(page.locator("#purgeNote")).to_contain_text("源码")
++    page.click("#cancelRemove")
++    assert not removals
++    page.click("#uninstall")
++    page.locator("#removeDialog").wait_for()
++    assert not page.is_checked("#purge")
++    page.keyboard.press("Escape")
++    assert not removals
++
++    # Simulate reopening with a protected password, without putting it in the DOM.
++    prefs.update({"server": {"Host": "192.168.1.10", "User": "root", "SSHPort": 22,
++                             "Port": 8089, "Bind": "0.0.0.0", "Work": "/opt/sec-agent"},
++                  "saved": True, "image": "registry.example.org/team/agent-base:sec-agent-v1.0.0"})
++    page.reload()
++    expect(page.locator("#remember")).to_be_checked()
++    assert page.input_value("#host") == "192.168.1.10" and page.input_value("#bind") == "0.0.0.0"
++    assert page.input_value("#ref") == prefs["image"] and not page.input_value("#password")
++    if runtime_dir and os.environ.get("INSTALLER_SCREENSHOTS"):
++        page.mouse.move(5, 5)
++        page.wait_for_timeout(350)
++        page.screenshot(path=str(Path(os.environ["INSTALLER_SCREENSHOTS"]) / "saved.png"), omit_background=True)
++    page.click("#uninstall")
++    page.locator("#removeDialog").wait_for()
++    assert not page.is_checked("#purge")
++    if runtime_dir and os.environ.get("INSTALLER_SCREENSHOTS"):
++        page.mouse.move(5, 5)
++        page.wait_for_timeout(350)
++        page.screenshot(path=str(Path(os.environ["INSTALLER_SCREENSHOTS"]) / "removal.png"), omit_background=True)
++    if offline:
++        page.check("#purge")
++    page.click("#confirmRemove")
++    page.locator("#removed").wait_for()
++    assert removals == [offline]
++    page.click("#returnHome")
++    page.uncheck("#remember")
++    expect(page.locator("#password")).to_have_js_property("required", True)
++    assert not page.input_value("#password")
++    if runtime_dir:
++        page.click("#closeWindow")
++        page.locator("body[data-quit=yes]").wait_for()
++    assert not errors, errors
+     context.close()
+ 
+ 

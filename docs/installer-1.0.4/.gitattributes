@@ -1,0 +1,2 @@
+# Keep Git diff context markers and LF endings intact on Windows checkouts.
+seclens-1.0.4.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab,-blank-at-eof
