@@ -1,4 +1,4 @@
-# Sec Agent 个人版 Windows 安装器
+# SecLens 个人版 Windows 安装器
 
 [下载 Windows x64 安装包](https://github.com/f27691734/sec_agent/raw/refs/heads/main/installer/dist/SecAgent-Setup-windows-x64.zip) · [安装包 SHA-256](dist/SHA256SUMS) · [发行镜像构建指南](../docs/personal-release.md)
 
@@ -6,7 +6,7 @@
 
 适用于 Windows 10/11 x64 和每人一台内网 Linux 服务器或虚拟机。Windows 需要 Microsoft Edge WebView2 运行时。缺少组件时请从公司软件中心安装。安装器以当前用户权限启动，不需要 WSL、Docker Desktop、Python 或 Go。
 
-拖动顶栏空白处可以移动窗口，双击可以最大化或还原。右上角提供最小化、最大化和关闭。使用 SSH 隧道时可以最小化窗口保持连接。点击“打开 Sec Agent”会在默认浏览器访问安装完成的服务。
+拖动顶栏空白处可以移动窗口，双击可以最大化或还原。右上角提供最小化、最大化和关闭。使用 SSH 隧道时可以最小化窗口保持连接。点击“打开 SecLens”会在默认浏览器访问安装完成的服务。
 
 [查看安装器界面预览](https://github.com/f27691734/sec_agent/blob/main/installer/preview.png)（Chromium 使用 Wails 运行库和模拟窗口接口渲染）。
 

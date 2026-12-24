@@ -93,7 +93,7 @@ func check(ctx context.Context, r remote, s settings) (bool, error) {
 		"daemon":    "当前账号无法访问 Docker。请检查服务和账号权限。",
 		"platform":  "个人版镜像需要 Linux x86_64 服务器。",
 		"directory": "工作目录中已有安装文件，未覆盖。请核对原 IP、端口和服务状态，或更换工作目录。",
-		"conflict":  "服务器已有 Sec Agent 容器。请使用原安装目录和监听设置重新连接。",
+		"conflict":  "服务器已有 SecLens 容器。请使用原安装目录和监听设置重新连接。",
 		"denied":    "当前账号不能写入工作目录，请更换目录或账号。",
 		"port":      "服务端口已被占用，请更换端口。",
 	}[code]
@@ -128,7 +128,7 @@ func acquire(ctx context.Context, r remote, ref string, upload io.Reader) (strin
 	meta, err := r.run(ctx, `docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}} {{index .Config.Labels "org.opencontainers.image.title"}}' `+quote(ref), nil)
 	fields := strings.SplitN(meta, " ", 3)
 	if err != nil || len(fields) != 3 || !imageID.MatchString(fields[0]) || fields[1] != "linux/amd64" || fields[2] != "Sec Agent" {
-		return "", errors.New("镜像不匹配。需要 Sec Agent 个人版发行镜像，单独的 CodeAgent 基础镜像无法安装。")
+		return "", errors.New("镜像不匹配。需要 SecLens 个人版发行镜像，单独的 CodeAgent 基础镜像无法安装。")
 	}
 	return fields[0], nil
 }

@@ -1,4 +1,4 @@
-# Sec Agent 离线部署
+# SecLens 离线部署
 
 适用于已导入 Linux amd64、Python 3.12 基础镜像的 Docker 主机。离线包包含 Web 前端、后端和 Python 依赖。六阶段审计只登记任务和接收报告，威胁建模支持草稿编辑和确认。这两种模式无需 CLI 登录。独立的 CodeAgent 规范审查可使用个人网页登录或已有的 CLI 登录目录。
 

@@ -218,7 +218,7 @@ watch([page, () => route.value.id], loadPage, { immediate: true, flush: 'sync' }
 watchEffect(() => {
   const title = { upload: '审计看板', history: '审计记录', report: current.value?.name || '任务详情',
     missing: '页面不存在' }
-  document.title = title[page.value] + ' · Sec Agent'
+  document.title = title[page.value] + ' · SecLens'
 })
 
 function show(job) {
@@ -300,15 +300,12 @@ onUnmounted(() => {
 <template>
   <header class="topbar">
     <div class="container topbar-inner">
-      <a class="brand" aria-label="Sec Agent 首页" :href="dashboardUrl" @click="follow">
-        <svg viewBox="0 0 32 32" width="29" height="29" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true">
-          <circle cx="16" cy="16" r="14"/>
-          <g transform="rotate(-32 16 16)">
-            <ellipse cx="16" cy="16" rx="6.9" ry="14"/>
-            <path d="M2 16h28M4.6 7.9Q16 11.2 27.4 7.9M4.6 24.1Q16 20.8 27.4 24.1"/>
-          </g>
+      <a class="brand" aria-label="SecLens 首页" :href="dashboardUrl" @click="follow">
+        <svg viewBox="0 0 32 32" width="29" height="29" aria-hidden="true">
+          <path d="M4.2 14.1V7Q4.2 4.2 7 4.2H14.1M27.8 17.9V25Q27.8 27.8 25 27.8H17.9" fill="none" stroke="currentColor" stroke-width="4.4" stroke-linecap="round"/>
+          <circle cx="16" cy="16" r="5.4" fill="currentColor"/>
         </svg>
-        Sec Agent
+        SecLens
       </a>
       <nav aria-label="主菜单">
         <a :aria-current="dashboard ? 'page' : null" :href="dashboardUrl" @click="follow">审计看板</a>
@@ -493,7 +490,7 @@ onUnmounted(() => {
         <p>已有六阶段报告也可直接导入。打开审计记录可查看问题、架构分析、企业规范和覆盖范围，确认问题或下载原件。</p>
         <p>选择“威胁建模”后打开模型草稿，可编辑、预览和下载。上传包处理后自动清理。</p>
         <div class="dialog-links">
-          <a class="small-link" href="https://github.com/f27691734/sec_agent" target="_blank" rel="noopener noreferrer"><Github :size="16"/> Sec Agent 项目</a>
+          <a class="small-link" href="https://github.com/f27691734/sec_agent" target="_blank" rel="noopener noreferrer"><Github :size="16"/> SecLens 项目</a>
           <a v-if="offlinePackage" class="small-link" :href="offlinePackage" download><ArrowDownToLine :size="16"/> 下载离线包</a>
         </div>
       </template>

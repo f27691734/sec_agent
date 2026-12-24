@@ -1,4 +1,4 @@
-# Sec Agent
+# SecLens
 
 **[下载 Windows x64 可视化安装器](https://github.com/f27691734/sec_agent/raw/refs/heads/main/installer/dist/SecAgent-Setup-windows-x64.zip)** · [安装步骤和访问方式](installer/README.md)。在 Windows 上解压后双击 `SecAgent-Setup.exe`，连接个人 Linux 服务器，可从 Harbor 拉取发行镜像，或上传本地 Docker 镜像包。
 

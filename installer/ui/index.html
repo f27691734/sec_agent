@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="installer-session" content="">
-  <title>个人版安装 · Sec Agent</title>
+  <title>个人版安装 · SecLens</title>
   <link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css">
   <script defer src="/app.js"></script>
 </head>
@@ -19,7 +19,7 @@
   <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
 </svg>
 <header id="titlebar"><nav>
-  <div class="brand"><img src="/icon.svg" alt="" draggable="false">Sec Agent</div><span class="bar"></span><span class="subtitle">个人版安装</span>
+  <div class="brand"><img src="/icon.svg" alt="" draggable="false">SecLens</div><span class="bar"></span><span class="subtitle">个人版安装</span>
   <button type="button" id="helpBtn" class="text"><svg><use href="#help"/></svg>使用帮助</button>
   <div id="windowControls" role="group" aria-label="窗口控制" hidden>
     <button id="minimize" aria-label="最小化" title="最小化"><svg viewBox="0 0 16 16"><path d="M2 8.5h12"/></svg></button>
@@ -33,7 +33,7 @@
 <main>
 <div class="layout">
   <aside>
-    <h1>安装 Sec Agent</h1>
+    <h1>安装 SecLens</h1>
     <p>在自己的 Linux 服务器上<br>部署个人工作空间。</p>
     <ol>
       <li aria-current="step"><span>1</span>连接服务器</li>
@@ -48,7 +48,10 @@
       <rect x="0" y="0" width="242" height="165" fill="url(#dots)"/>
       <g stroke="#ababa4" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.15">
         <use href="#layer" y="40"/><use href="#layer" y="16"/><use href="#layer" y="-8"/>
-        <g fill="none" transform="translate(119 53) scale(1 .49) rotate(-32)"><circle r="26"/><ellipse rx="13" ry="26"/><path d="M-26 0h52M-21-15Q0-9 21-15M-21 15Q0 9 21 15"/></g>
+        <g transform="translate(119 53) scale(1.63 .8) translate(-16 -16)" stroke="none">
+          <path d="M4.2 14.1V7Q4.2 4.2 7 4.2H14.1M27.8 17.9V25Q27.8 27.8 25 27.8H17.9" fill="none" stroke="#969692" stroke-width="4.4" stroke-linecap="round"/>
+          <circle cx="16" cy="16" r="5.4" fill="#969692"/>
+        </g>
       </g>
     </svg>
   </aside>
@@ -102,7 +105,7 @@
         <code id="cert"></code>
       </div>
       <p class="note" id="endNote"></p>
-      <div class="actions"><button id="copyURL" data-copy="url" class="secondary">复制地址</button><a id="open" target="_blank" rel="noreferrer noopener" class="primary">打开 Sec Agent<svg><use href="#arrow"/></svg></a></div>
+      <div class="actions"><button id="copyURL" data-copy="url" class="secondary">复制地址</button><a id="open" target="_blank" rel="noreferrer noopener" class="primary">打开 SecLens<svg><use href="#arrow"/></svg></a></div>
     </section>
     <div id="error" role="alert" hidden></div>
   </section>
@@ -113,7 +116,7 @@
   <button class="icon" aria-label="关闭帮助" id="dismiss"><svg><use href="#close"/></svg></button>
   <h2>安装前准备</h2>
   <h3>服务器</h3><p>Linux x86_64、Docker Engine、Bash。使用已有 Docker 权限的账号即可，无需为此开启 root 远程登录。请核对 SSH 主机指纹。</p>
-  <h3>镜像</h3><p>使用 Sec Agent 个人版发行镜像。在线拉取沿用服务器已有的 Docker 登录。访问不了仓库时，可直接选择本地 docker save 文件。</p>
+  <h3>镜像</h3><p>使用 SecLens 个人版发行镜像。在线拉取沿用服务器已有的 Docker 登录。访问不了仓库时，可直接选择本地 docker save 文件。</p>
   <h3>访问和重连</h3><p>仅本机模式自动创建 SSH 隧道，请保持窗口开启。重新启动安装器，输入相同的服务器和安装设置即可连接已有服务。内网直连需要支持 HTTPS 的新版镜像，请限制可访问的网段。</p>
 </dialog>
 <div id="toast" hidden role="status"></div>

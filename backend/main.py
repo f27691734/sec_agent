@@ -107,7 +107,7 @@ def purge_expired(db):
                (f"-{RETENTION_DAYS} days",))
 
 
-app = FastAPI(title="Sec Agent", version="2.0.0", lifespan=lifespan)
+app = FastAPI(title="SecLens", version="2.0.0", lifespan=lifespan)
 app.include_router(login.router)
 
 

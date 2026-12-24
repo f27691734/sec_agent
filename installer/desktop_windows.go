@@ -17,8 +17,8 @@ import (
 func runDesktop(d *desktop) {
 	d.addr = nativeHost
 	messages := windows.DefaultMessages()
-	messages.Error = "Sec Agent 安装器"
-	messages.ContactAdmin = "请通过公司软件中心安装或更新 Microsoft Edge WebView2 运行时，再打开 Sec Agent 安装器。"
+	messages.Error = "SecLens 安装器"
+	messages.ContactAdmin = "请通过公司软件中心安装或更新 Microsoft Edge WebView2 运行时，再打开 SecLens 安装器。"
 	messages.Webview2NotInstalled = "未找到可用的 Microsoft Edge WebView2 运行时。"
 	var profile string
 	if dir, err := os.UserCacheDir(); err == nil {
@@ -28,7 +28,7 @@ func runDesktop(d *desktop) {
 	// the single grey outline, so suppress the extra DWM border on both focus states.
 	const dwmColorNone = -2 // DWMWA_COLOR_NONE (0xFFFFFFFE as int32)
 	err := wails.Run(&options.App{
-		Title: "Sec Agent · 个人版安装",
+		Title: "SecLens · 个人版安装",
 		Width: 1060, Height: 756, MinWidth: 660, MinHeight: 520,
 		Frameless:                        true,
 		BackgroundColour:                 options.NewRGB(251, 251, 250),
@@ -70,7 +70,7 @@ func (d *desktop) confirmClose(ctx context.Context) bool {
 		return false
 	}
 	choice, err := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
-		Type: runtime.QuestionDialog, Title: "退出 Sec Agent 安装器", Message: message, DefaultButton: "No",
+		Type: runtime.QuestionDialog, Title: "退出 SecLens 安装器", Message: message, DefaultButton: "No",
 	})
 	return err == nil && choice != "Yes"
 }

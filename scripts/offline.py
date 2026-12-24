@@ -278,7 +278,7 @@ def push(upload_only: bool, frontend_only: bool = False):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Sec Agent 离线构建和部署")
+    parser = argparse.ArgumentParser(description="SecLens 离线构建和部署")
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("pack", help="生成 Linux amd64 离线包")
     actions.add_parser("local", help="启动本机服务").add_argument("--port", type=int, default=8765)
