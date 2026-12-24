@@ -29,7 +29,7 @@ func runDesktop(d *desktop) {
 	const dwmColorNone = -2 // DWMWA_COLOR_NONE (0xFFFFFFFE as int32)
 	err := wails.Run(&options.App{
 		Title: "SecLens · 个人版安装",
-		Width: 1060, Height: 756, MinWidth: 660, MinHeight: 520,
+		Width: 1060, Height: 732, MinWidth: 660, MinHeight: 520,
 		Frameless:                        true,
 		BackgroundColour:                 options.NewRGB(251, 251, 250),
 		EnableFraudulentWebsiteDetection: true,
@@ -58,7 +58,9 @@ func runDesktop(d *desktop) {
 
 func (d *desktop) confirmClose(ctx context.Context) bool {
 	message := ""
-	if d.stage.Load() != 0 {
+	if d.stage.Load() == 3 {
+		message = "正在卸载，退出可能导致部分文件未清理。确定退出吗？"
+	} else if d.stage.Load() != 0 {
 		message = "正在安装，退出会中断传输或部署。确定退出吗？"
 	} else if d.mu.TryLock() {
 		if d.listener != nil {

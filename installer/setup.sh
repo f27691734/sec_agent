@@ -52,4 +52,9 @@ mv -Tn -- "$stage" "$target"
 cd -- "$target"
 bash manage.sh up </dev/null > install.log 2>&1 || fail start
 bash manage.sh status </dev/null >> install.log 2>&1 || fail start
+# Record resource identities for safe removal even after manage.sh stop.
+{
+  docker network inspect -f '{{.Id}}' secagent-ca-net
+  docker volume inspect -f '{{.Name}} {{.CreatedAt}} {{index .Labels "secagent.ca.instance"}}' secagent-ca-data secagent-ca-login
+} > installer.resources
 echo ok
