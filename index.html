@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SecLens 1.0 · 状态流转图</title>
+<style>
+:root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;--primary:#1c59b4;--ink:#19273a;--muted:#526177;--border:#dbe2eb;--paper:#fff;color:var(--ink);background:#fff;font-synthesis:none}
+*{box-sizing:border-box}body{margin:0;height:100vh;height:100dvh;display:flex;flex-direction:column;font-size:14px}button,a{background:none;border:0;padding:0;font:inherit;letter-spacing:inherit;color:inherit;text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+button:focus-visible,a:focus-visible{outline:3px solid #558eed;outline-offset:2px}button:disabled{opacity:.35;cursor:default}button:hover:not([disabled]),a:hover{color:var(--primary)}
+header,footer{padding:0 clamp(16px,2vw,36px);display:flex;align-items:center;justify-content:space-between;gap:18px;flex-shrink:0}
+header{height:62px;border-bottom:1px solid var(--border)}
+.logo{font-size:21px;letter-spacing:-.85px;font-weight:700;display:flex;align-items:center;gap:8px;flex-shrink:0}.logo span{font-size:13px;color:#59708c;letter-spacing:0;font-weight:500;margin-top:3px}
+nav{display:flex;gap:24px;align-self:stretch}nav a{color:var(--muted);font-weight:500;position:relative}nav a span{font-family:monospace;color:#8394a9;font-size:12px}nav a[aria-current]{font-weight:650;color:var(--primary)}
+nav a[aria-current]:after{content:"";height:2.5px;background:var(--primary);border-radius:3px;position:absolute;bottom:0;left:0;right:0}nav a[aria-current] span{color:inherit}
+.tools{display:flex;align-items:center;gap:10px}
+.primary,.outline{border-radius:8px;padding:0 13px;height:35px;font-weight:540;font-size:13px;display:inline-flex;gap:6px}
+.outline{border:1px solid #ccd5e1;background:white}.primary,.primary:hover:not([disabled]){background:var(--ink);color:#fff}.primary:hover:not([disabled]){background:var(--primary)}
+#view{display:flex;flex:1 1 0%;min-height:0;background:radial-gradient(#dce3eb .75px,transparent .92px) 0 0/17px 17px,#f5f7fa}
+#space{display:flex;overflow:auto;min-width:0;flex:1 1 0%;padding:14px;overscroll-behavior:contain}
+#sheet{margin:auto;position:relative;background:white;border-radius:6px;box-shadow:0 1px 7px #12263510,0 0 0 1px #dbe2eb;flex-shrink:0}
+#paper{display:block;width:100%;height:100%;pointer-events:none;border-radius:6px}
+#hotspot{position:absolute;inset:0}
+.hot{border-radius:18px;position:absolute;transition:background .15s,box-shadow .15s}
+.hot:hover,.hot:focus-visible{background:#226ee80a;box-shadow:0 0 0 4px #82a3db55}
+.hot.selected{background:#2c74e515;box-shadow:0 0 0 3px #fff,0 0 0 6px #3875cd}
+.hot.selected::after{content:"";border:2px solid white;width:11px;height:11px;background:#246acf;border-radius:50%;position:absolute;right:-11px;top:calc(50% - 7px)}
+aside{overflow:auto;border-left:1px solid var(--border);background:var(--paper);width:clamp(332px,27%,415px);padding:17px 21px 24px;scrollbar-width:thin}
+[hidden]{display:none!important}
+.ahead{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--muted);gap:6px}
+.ahead button,.close{height:30px;border-radius:7px;padding:0 7px}.ahead button:not([disabled]):hover,.close:hover{background:#f3f6fa}
+.ahead .label{font-weight:640;color:var(--primary)}.close{font-size:22px!important;width:30px;line-height:1}
+h1{font-size:21px;letter-spacing:-.45px;margin:17px 0 5px;line-height:1.42}code{font-family:ui-monospace,Consolas,monospace;line-height:1.55;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+p{line-height:1.78;margin:12px 0}.remark{border-left:3px solid #b7cbef;color:#344b68;padding-left:12px;margin-bottom:18px;font-size:13px;line-height:1.75}
+h3{font-size:13px;color:#5b6879;letter-spacing:.3px;margin:19px 0 10px}
+.branch{border:1px solid #d4dfec;border-radius:9px;width:100%;display:flex;text-align:left;align-items:flex-start;flex-direction:column;white-space:normal;margin-bottom:8px;padding:10px 13px;gap:5px}
+.branch span{font-size:13px;line-height:1.52;color:#536882}.branch b{font-weight:600;color:var(--primary);line-height:1.5}.branch:hover{border-color:#7eace5;background:#f6f9ff}.more{margin:8px 0 0;font-size:13px;display:flex;flex-wrap:wrap;gap:8px 13px}.more a{color:#1b5cac;line-height:1.6}
+footer{min-height:53px;border-top:1px solid var(--border);font-size:13px;gap:14px;color:var(--muted)}footer section{display:flex;align-items:center;gap:12px;min-width:0}
+#tip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}footer .tools button{height:30px;padding:0 6px;min-width:28px;border-radius:5px}footer button:hover:not([disabled]){background:#f3f6fa}.divide{border-left:1px solid var(--border);height:19px}
+dialog{width:min(500px,92vw);border:1px solid var(--border);padding:22px 24px;border-radius:15px;color:var(--ink);box-shadow:0 20px 90px #15223826}
+dialog::backdrop{background:#11234044}dialog h2{font-size:18px;margin:0;color:var(--ink)}dialog p{font-size:14px;color:#364962}dialog p:last-child{margin-bottom:0}.download{gap:10px;display:grid;grid-template-columns:repeat(3,1fr)}#zip{margin-top:12px;width:100%;background:#214f9a;color:white}
+svg{width:16px;height:16px;flex-shrink:0}
+@media(max-width:1080px){nav{gap:15px}nav a{font-size:13px}nav a span{display:none}header{gap:10px}header .tools{gap:7px}.logo{font-size:19px}.primary,.outline{padding:0 9px}#tip{display:none}}
+@media(max-width:820px){header{height:auto;flex-wrap:wrap;gap:0;padding:10px 12px 0}nav{order:3;width:100%;justify-content:space-around;height:43px;gap:0}#view{flex-direction:column}aside{width:100%;height:54%;padding:14px 18px 22px;border:0;border-top:1px solid var(--border)}#space{padding:9px}footer{min-height:44px;padding:0 10px;font-size:12px;gap:4px}footer .tools,footer section{gap:4px}aside h1{margin:7px 0 3px;font-size:18px}p{margin:8px 0}.hot{border-radius:7px}.hot.selected{box-shadow:0 0 0 2px #3875cd}.hot.selected::after{content:none}.branch{margin-bottom:6px}.logo span{font-size:12px}#view:has(aside[hidden]) #space{background-color:#fbfcfc}#view:has(aside:not([hidden])) #space{flex:1}#xfile{font-size:12px}header .tools .primary,header .tools .outline{height:32px;font-size:12px}}
+@media(max-width:480px){#xfile,.fsep{display:none}#view:has(aside[hidden]) #space{padding:10px}footer .tools{gap:0}.logo{font-size:18px;gap:6px}nav a{font-size:12px}#start svg{display:none}header .tools button{padding:0 7px}#fit{min-width:55px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head>
+<body>
+<header>
+<div class="logo">SecLens <span>1.0</span></div>
+<nav aria-label="切换状态图" id="tabs"></nav>
+<div class="tools">
+<button type="button" class="outline" id="download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>下载图纸</button>
+<button type="button" class="primary" id="start"><svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linejoin="round"><path d="m6 4 13 8-13 8z"/></svg>从提交开始</button>
+</div>
+</header>
+<main id="view">
+<div id="space"><div id="sheet"><img id="paper" alt="" draggable="false"><div id="hotspot"></div></div></div>
+<aside id="detail" hidden aria-label="节点说明">
+<div class="ahead"><button id="back">← 上一步</button><span class="label" id="owner"></span><button class="close" id="hide" aria-label="关闭节点说明">×</button></div>
+<div aria-live="polite"><h1 id="name"></h1><code id="field"></code><p id="how"></p><p class="remark" id="note"></p></div>
+<h3 id="when">满足什么条件，转到哪里？</h3><div id="branches"></div>
+<h3 id="moreLabel">关联流程</h3><div class="more" id="related"></div>
+</aside>
+</main>
+<footer>
+<section><button id="guide">说明与依据</button><span class="divide fsep"></span><a id="xfile" download>下载 .excalidraw</a></section>
+<span id="tip"></span>
+<div class="tools"><button id="minus" aria-label="缩小">−</button><button id="fit" title="点击适应窗口">适应窗口</button><button id="plus" aria-label="放大">＋</button><span class="divide"></span><button id="first">从本图起点看 →</button></div>
+</footer>
+<dialog id="files"><div class="ahead"><h2>下载图纸</h2><button class="close" aria-label="关闭" onclick="this.closest('dialog').close()">×</button></div><p id="which"></p>
+<div class="download"><a id="source" download class="outline">Excalidraw</a><a id="png" download class="outline">4K PNG</a><a id="svg" download class="outline">SVG</a></div>
+
+<p>离线图纸与本页在同一个目录。在 Excalidraw 里打开 .excalidraw 文件，可以改节点、文字和连线。</p></dialog>
+<dialog id="help"><div class="ahead"><h2>怎样读这组图</h2><button class="close" aria-label="关闭" onclick="this.closest('dialog').close()">×</button></div>
+<p>点击任一节点查看当前状态。选择下方的条件，沿箭头走到下一步。回环表示继续处理、复核或重试。也可以点“从提交开始”走完整个任务。</p>
+<p><b>图 1 和图 2</b> 依据你提供的内网 1.0 运行记录与架构复盘绘制。主 Agent 按 Skill 自主推进，阶段是观察到的进度。箭头表达业务条件，不能视作后端逐行实现的强制跳转。</p>
+<p><b>图 3 和图 4</b> 对照公开仓库 sec_agent 的 <code>backend/sixphase.py</code>、<code>contracts.py</code>、<code>dashboard.py</code> 和 <code>main.py</code> 中的记录、报告完整性和人工确认逻辑。</p>
+<p>内网上传后自动执行，公开版保留手动登记与导入。内网执行器源码未在本次环境中核验。报告判定采用公开版本的读取口径，图中没有假设固定超时、并发数或精确的断点恢复能力。</p></dialog>
+<script>
+window.graph={"phases": {"id": "phases", "title": "CodeAgent 六阶段流转", "idx": 1, "nodes": {"skill": {"id": "skill", "x": 48, "y": 147, "w": 424, "h": 162, "kind": "rule", "title": "主 Agent 加载 Skill", "sub": "sn0w1e_skill 提供流程、知识库\n和 10 条企业编码规范"}, "plan": {"id": "plan", "x": 647, "y": 147, "w": 430, "h": 162, "kind": "master", "title": "01  架构与范围", "sub": "主 Agent 确定审计范围\n划分审查单元，建立覆盖台账"}, "read": {"id": "read", "x": 1253, "y": 147, "w": 434, "h": 162, "kind": "child", "title": "02  覆盖与规范", "sub": "子 Agent 并行审查各单元\n记录候选问题和逐条规范判定"}, "review": {"id": "review", "x": 1253, "y": 453, "w": 434, "h": 154, "kind": "child", "title": "03  候选复核", "sub": "另一名审查者独立复核\n核对问题证据与规范偏差"}, "merge": {"id": "merge", "x": 647, "y": 453, "w": 430, "h": 154, "kind": "master", "title": "04  结果整理", "sub": "主 Agent 汇总结论与覆盖缺口\n问题、规范偏差分别归档"}, "profile": {"id": "profile", "x": 82.5, "y": 435.5, "w": 355, "h": 189, "kind": "test", "title": "审计档位？", "sub": ""}, "check": {"id": "check", "x": 48, "y": 741, "w": 424, "h": 156, "kind": "child", "title": "05  记录复核", "sub": "独立复核最终记录与原文\n确认记录与复核结论一致"}, "report": {"id": "report", "x": 647, "y": 741, "w": 430, "h": 156, "kind": "master", "title": "06  报告交付", "sub": "主 Agent 生成报告\n列明问题、规范偏差和覆盖缺口"}, "final": {"id": "final", "x": 1253, "y": 741, "w": 434, "h": 156, "kind": "base", "title": "后端判断任务终态", "sub": "读取运行状态和报告文件\n完成、部分覆盖或失败"}}, "connections": [{"id": "skill-plan-0", "a": "skill", "z": "plan", "caption": "按规则启动"}, {"id": "plan-read-1", "a": "plan", "z": "read", "caption": "委派审查单元"}, {"id": "read-review-2", "a": "read", "z": "review", "caption": "有候选、偏差\n或缺失事实"}, {"id": "read-merge-3", "a": "read", "z": "merge", "caption": "审查收尾，无待复核项"}, {"id": "review-merge-4", "a": "review", "z": "merge", "caption": "汇齐复核结论"}, {"id": "merge-profile-5", "a": "merge", "z": "profile", "caption": "记录已整理"}, {"id": "profile-check-6", "a": "profile", "z": "check", "caption": "标准 / 深度"}, {"id": "profile-report-7", "a": "profile", "z": "report", "caption": "快速档，第 3、5 阶段合并复核"}, {"id": "check-report-8", "a": "check", "z": "report", "caption": "记录核对完成"}, {"id": "report-final-9", "a": "report", "z": "final", "caption": "提交产物"}, {"id": "read-read-10", "a": "read", "z": "read", "caption": "仍有单元待审"}, {"id": "check-check-11", "a": "check", "z": "check", "caption": "结论有变，重核"}], "bounds": [36, 25.625, 1758, 996.75]}, "job": {"id": "job", "title": "任务从提交到结束", "idx": 2, "nodes": {"access": {"id": "access", "x": 49.5, "y": 139, "w": 357, "h": 146, "kind": "base", "title": "CodeAgent 授权", "sub": "在浏览器完成企业登录\n已有有效授权可直接提交"}, "submit": {"id": "submit", "x": 520, "y": 139, "w": 356, "h": 146, "kind": "master", "title": "提交源码包", "sub": "选择快速、标准或深度\n后端检查包并受理任务"}, "running": {"id": "running", "x": 1004, "y": 139, "w": 360, "h": 146, "kind": "master", "title": "运行中  running", "sub": "主会话执行审计\n页面轮询进度与阶段"}, "lost": {"id": "lost", "x": 1426, "y": 139, "w": 324, "h": 146, "kind": "base", "title": "Web 重启", "sub": "检查桥接服务中的\n原会话是否仍在运行"}, "retry": {"id": "retry", "x": 50, "y": 442, "w": 358, "h": 136, "kind": "base", "title": "等待重新授权", "sub": "链接失效或取消后\n可重新获取登录链接"}, "invalid": {"id": "invalid", "x": 520, "y": 442, "w": 356, "h": 136, "kind": "base", "title": "未成功提交", "sub": "查看提示并更换源码包\n重新提交"}, "endtest": {"id": "endtest", "x": 987.5, "y": 407, "w": 393, "h": 206, "kind": "test", "title": "能接收\n最终报告？", "sub": ""}, "fail": {"id": "fail", "x": 1426, "y": 442, "w": 324, "h": 136, "kind": "loss", "title": "失败  failed", "sub": "执行失败，或等待结束\n仍无有效报告"}, "done": {"id": "done", "x": 50, "y": 741, "w": 358, "h": 134, "kind": "done", "title": "完成  completed", "sub": "可查看报告，人工确认"}, "part": {"id": "part", "x": 520, "y": 741, "w": 356, "h": 134, "kind": "base", "title": "部分覆盖  partial", "sub": "报告可用，需查看缺口"}, "gap": {"id": "gap", "x": 987.5, "y": 704.5, "w": 393, "h": 207, "kind": "test", "title": "符合完整\n覆盖条件？", "sub": ""}}, "connections": [{"id": "access-submit-0", "a": "access", "z": "submit", "caption": "已授权"}, {"id": "access-retry-1", "a": "access", "z": "retry", "caption": "过期 / 取消"}, {"id": "retry-access-2", "a": "retry", "z": "access", "caption": "重新登录"}, {"id": "submit-invalid-3", "a": "submit", "z": "invalid", "caption": "校验未通过"}, {"id": "invalid-submit-4", "a": "invalid", "z": "submit", "caption": "重选文件"}, {"id": "submit-running-5", "a": "submit", "z": "running", "caption": "开始执行"}, {"id": "running-endtest-6", "a": "running", "z": "endtest", "caption": "执行结束"}, {"id": "running-lost-7", "a": "running", "z": "lost", "caption": ""}, {"id": "lost-running-8", "a": "lost", "z": "running", "caption": "原会话存活，重新接管"}, {"id": "lost-endtest-9", "a": "lost", "z": "endtest", "caption": "会话已丢失，检查产物"}, {"id": "endtest-fail-10", "a": "endtest", "z": "fail", "caption": "否"}, {"id": "endtest-gap-11", "a": "endtest", "z": "gap", "caption": "是"}, {"id": "gap-part-12", "a": "gap", "z": "part", "caption": "否"}, {"id": "gap-done-13", "a": "gap", "z": "done", "caption": "是，且运行状态完整"}], "bounds": [36, 25.625, 1758, 996.75]}, "items": {"id": "items", "title": "一条记录怎样进入报告", "idx": 3, "nodes": {"records": {"id": "records", "x": 28, "y": 396, "w": 314, "h": 168, "kind": "base", "title": "审查单元返回", "sub": "同一次阅读\n分开记录两类结果"}, "verify": {"id": "verify", "x": 406, "y": 166, "w": 356, "h": 178, "kind": "test", "title": "候选问题\n证据如何？", "sub": ""}, "accepted": {"id": "accepted", "x": 875.5, "y": 107, "w": 315, "h": 86, "kind": "master", "title": "静态确认", "sub": ""}, "pending": {"id": "pending", "x": 875.5, "y": 247, "w": 315, "h": 86, "kind": "master", "title": "待验证", "sub": ""}, "rejected": {"id": "rejected", "x": 875.5, "y": 386, "w": 315, "h": 88, "kind": "base", "title": "已排除", "sub": ""}, "manual": {"id": "manual", "x": 1329, "y": 163, "w": 406, "h": 110, "kind": "master", "title": "待人工确认", "sub": "计入发现问题数"}, "confirmed": {"id": "confirmed", "x": 1329, "y": 378, "w": 406, "h": 106, "kind": "done", "title": "人工已确认", "sub": "计入已确认数"}, "rulecheck": {"id": "rulecheck", "x": 406, "y": 605.5, "w": 356, "h": 183, "kind": "test", "title": "规范条款\n判定如何？", "sub": ""}, "pass": {"id": "pass", "x": 875.5, "y": 525, "w": 315, "h": 84, "kind": "rule", "title": "合规或不适用", "sub": ""}, "second": {"id": "second", "x": 875.5, "y": 658, "w": 315, "h": 104, "kind": "rule", "title": "独立复核", "sub": "由另一名审查者完成"}, "undone": {"id": "undone", "x": 875.5, "y": 818, "w": 315, "h": 86, "kind": "base", "title": "尚未判定", "sub": ""}, "standards": {"id": "standards", "x": 1329, "y": 529, "w": 406, "h": 120, "kind": "rule", "title": "企业规范明细", "sub": "偏差单独统计，存疑项保留"}, "gaps": {"id": "gaps", "x": 1329, "y": 783, "w": 406, "h": 116, "kind": "base", "title": "覆盖不完整", "sub": "缺判定或缺独立复核"}}, "connections": [{"id": "records-verify-0", "a": "records", "z": "verify", "caption": "候选问题"}, {"id": "records-rulecheck-1", "a": "records", "z": "rulecheck", "caption": "按行段核对 10 条规范"}, {"id": "verify-accepted-2", "a": "verify", "z": "accepted", "caption": "证据成立"}, {"id": "verify-pending-3", "a": "verify", "z": "pending", "caption": "缺少事实"}, {"id": "verify-rejected-4", "a": "verify", "z": "rejected", "caption": "反证推翻结论"}, {"id": "accepted-manual-5", "a": "accepted", "z": "manual", "caption": "纳入"}, {"id": "pending-manual-6", "a": "pending", "z": "manual", "caption": "纳入"}, {"id": "manual-confirmed-7", "a": "manual", "z": "confirmed", "caption": "确认"}, {"id": "confirmed-manual-8", "a": "confirmed", "z": "manual", "caption": "撤销"}, {"id": "rulecheck-pass-9", "a": "rulecheck", "z": "pass", "caption": "合规 / 不适用"}, {"id": "rulecheck-second-10", "a": "rulecheck", "z": "second", "caption": "偏差或存疑"}, {"id": "rulecheck-undone-11", "a": "rulecheck", "z": "undone", "caption": "判定仍待完成"}, {"id": "pass-standards-12", "a": "pass", "z": "standards", "caption": "直接记录"}, {"id": "second-standards-13", "a": "second", "z": "standards", "caption": "已复核"}, {"id": "second-gaps-14", "a": "second", "z": "gaps", "caption": "缺少独立复核"}, {"id": "undone-gaps-15", "a": "undone", "z": "gaps", "caption": "计入"}], "bounds": [28, 25.625, 1758, 996.75]}, "ledger": {"id": "ledger", "title": "哪些台账状态影响完成判定", "idx": 4, "nodes": {"unit": {"id": "unit", "x": 53, "y": 134, "w": 400, "h": 148, "kind": "master", "title": "计划中   planned", "sub": "主 Agent 列出审查单元\n写入覆盖台账"}, "working": {"id": "working", "x": 649, "y": 134, "w": 406, "h": 148, "kind": "master", "title": "进行中   in_progress", "sub": "单元已开始审查\n记录实际读过的路径"}, "resolved": {"id": "resolved", "x": 1250, "y": 134, "w": 460, "h": 148, "kind": "base", "title": "已有单元结论", "sub": "已覆盖 covered  /  有候选 candidate\n或不适用 not_applicable"}, "open": {"id": "open", "x": 53, "y": 408.5, "w": 402, "h": 187, "kind": "base", "title": "尚未完成", "sub": "计划中、进行中、受阻 blocked\n延期 deferred、范围外 out_of_scope\n或整份台账为空"}, "hasgap": {"id": "hasgap", "x": 1265, "y": 401.5, "w": 430, "h": 201, "kind": "test", "title": "该单元还有\n未决事项？", "sub": ""}, "notready": {"id": "notready", "x": 649, "y": 426.5, "w": 406, "h": 151, "kind": "rule", "title": "台账不完整", "sub": "标明未覆盖单元或未决事项\n计入部分覆盖原因"}, "partial": {"id": "partial", "x": 53, "y": 742.5, "w": 402, "h": 139, "kind": "rule", "title": "部分覆盖  partial", "sub": "可查看报告和覆盖限制"}, "rest": {"id": "rest", "x": 629, "y": 708, "w": 446, "h": 208, "kind": "test", "title": "其他完整条件\n都满足？", "sub": ""}, "complete": {"id": "complete", "x": 1250, "y": 742.5, "w": 460, "h": 139, "kind": "done", "title": "完成  completed", "sub": "报告通过完整性判断"}}, "connections": [{"id": "unit-working-0", "a": "unit", "z": "working", "caption": "开始审查"}, {"id": "working-resolved-1", "a": "working", "z": "resolved", "caption": "写入单元结论"}, {"id": "unit-open-2", "a": "unit", "z": "open", "caption": "出报告时仍未开始"}, {"id": "working-open-3", "a": "working", "z": "open", "caption": "中断或仍未结案"}, {"id": "open-notready-4", "a": "open", "z": "notready", "caption": "任一项成立"}, {"id": "resolved-hasgap-5", "a": "resolved", "z": "hasgap", "caption": "检查 unresolved"}, {"id": "hasgap-notready-6", "a": "hasgap", "z": "notready", "caption": "有"}, {"id": "notready-partial-7", "a": "notready", "z": "partial", "caption": "报告可用，但台账有缺口"}, {"id": "hasgap-rest-8", "a": "hasgap", "z": "rest", "caption": "所有单元都没有"}, {"id": "rest-partial-9", "a": "rest", "z": "partial", "caption": "否"}, {"id": "rest-complete-10", "a": "rest", "z": "complete", "caption": "是"}], "bounds": [36, 25.625, 1758, 996.75]}}
+</script><script>
+const sheets={phases:['六阶段流转','skill','先看主会话如何委派和汇总，再看第 2、3 阶段如何交接。'],job:['任务状态','access','从提交到结束，区分执行失败、部分覆盖和完整交付。'],items:['问题与规范','records','同一段代码会产生两类记录。两条线都要看，互不替代。'],ledger:['覆盖台账','unit','沿一个单元跟到报告，看看它何时会影响任务终态。']};
+const info={
+skill:['CodeAgent 主会话','内网版收到已受理的任务后，CodeAgent 启动主会话，读取 sn0w1e_skill。主 Agent 保存整体上下文，按 Skill 的流程分配和收回工作。','Skill 提供规则、知识和输出要求。界面展示进度，阶段推进由主 Agent 决定。','status = running'],
+plan:['第 1 阶段 · 主 Agent','根据用户选定的档位和源码范围，梳理系统结构，建立审查单元和文本行段清单。','有了可委派的单元就可以开始审查。计划里列出的文件还不能算作已审。','architecture.md · coverage-ledger.json'],
+read:['第 2 阶段 · 子 Agent','主 Agent 委派单元，子 Agent 阅读源码并回传结果。同一次阅读既记录候选问题，也为每个文本行段记录 10 条企业规范的判定。','返回一项就能安排独立复核。即使没有候选问题，规范偏差或缺少事实也需要复核。未完成的单元可能仍在审。','coverage-ledger.json · standards-results.jsonl'],
+review:['第 3 阶段 · 独立审查者','主 Agent 收到候选问题或需复核的规范记录后，交由另一位审查者核对。问题形成静态确认、待验证或已排除的结论。','此时页面可能已经显示第 3 阶段，其他单元仍在第 2 阶段。待验证项可以带着未决事实进入报告。','verdict · verified_by'],
+merge:['第 4 阶段 · 主 Agent','汇集已返回的结论，按问题指纹整理记录，对照覆盖台账，保留未解决事项。规范偏差保留在规范明细中。','需要复核的记录未返回时，不能把它当作已核实。汇总时要区分已知结论和缺口。','findings.json · coverage-ledger.json'],
+profile:['核对本次审计档位','该档位在上传时已经选定。这里显示档位对复核流程的影响，运行到这里无需用户再选。','快速档把候选复核和记录复核合并。连到第 6 阶段的箭头表达合并后的逻辑，不代表程序一定跳过某个阶段编号。','profile = quick / standard / deep'],
+check:['第 5 阶段 · 独立审查者','标准档和深度档单独核对最终记录，看报告里的位置、结论和等级是否与已复核的事实一致。','第 3 阶段关心结论是否成立。这里关心写进文件的内容是否准确。实质结论变化时，相关记录需要再核对。','findings.json'],
+report:['第 6 阶段 · 主 Agent','生成总报告，分别列出已静态确认的问题、待验证项、企业规范偏差和覆盖限制，写出运行状态。','生成一份 Markdown 不等于任务完成。后台还要读取结构化结果和运行状态。','REPORT.md · run-metadata.json'],
+final:['从流程转到任务状态','主会话结束后，后台检查能否收取有效报告，再根据完整性条件区分完成与部分覆盖。','任务的终态由执行和报告两方面决定。单个问题等待人工确认，不会让整个任务继续运行。','status ≠ phase ≠ verdict'],
+access:['用户 · 授权','用户在浏览器打开 CodeAgent 登录链接并完成企业登录。按内网使用方式，CLI 自动接收登录结果。','未完成授权时仍在登录环节，尚未产生运行中的审计任务。','CodeAgent 登录状态'],
+retry:['用户 · 等待重新登录','原登录链接过期，或本次登录被取消。','重新获取链接，完成授权后再提交。这里的取消只涉及登录。','登录前置步骤'],
+submit:['用户与后端 · 提交','选择源码包和审计档位，后端校验并受理。内网 1.0 在上传成功后自动执行。','图中没有给受理到执行之间另设队列状态。公开仓库的手工登记流程与内网版不同。','scan_mode = quick / standard / deep'],
+invalid:['提交前校验','本次提交未通过。根据页面提示检查文件格式或内容，重新选择并提交。','提交被拒绝和已运行的任务失败发生在不同时间。','尚未进入 running'],
+running:['任务状态 · 运行中','一个主会话贯穿六个阶段，按需委派多个子 Agent。后台收集桥接进度，并根据已有产物识别当前阶段。','页面刷新不会启动新审计。阶段数、运行时长和子 Agent 数都不能直接换算成完成百分比。','status = running · phase = 1…6'],
+lost:['异常分支 · Web 服务重启','后台重新查询桥接服务中原来的执行记录。如果原会话仍在运行，Web 可以接回监督。','如果 CLI 进程也已消失，只能检查是否已有可接收的终态产物。原生会话记忆不保证恢复中断的子任务。','内网 1.0 的运行说明'],
+endtest:['判断一 · 能否交付','检查执行结果和必要产物是否能形成有效报告。服务恢复时，如果执行记录丢失但终态产物完整，仍可能收取报告。','仍在运行或等待核实时，不能仅凭当前没有报告就判失败。已明确失败或等待结束仍无法交付，才走失败分支。','执行状态 · 终态产物'],
+fail:['任务终态 · 失败','执行明确报错，或最终未得到可用报告。部分中间文件可能仍然存在。','内网 1.0 的说明中，取消和异常可能都归入 failed，原因需看错误信息。重新启动服务不保证从原步骤续跑。','status = failed'],
+gap:['判断二 · 覆盖是否完整','读取报告时检查运行状态、范围、覆盖台账、企业规范四项。运行已完整结束、非快速档且未限定范围、台账非空且无未决、规范有文本记录且无待判项或复核缺口，才算完整。','其中任一项不满足，可用的报告归入部分覆盖。是否存在待验证问题并非这项判断的直接条件。','partial_reasons'],
+done:['任务终态 · 完成','报告可用，且报告读取器没有列出部分覆盖原因。可以查看报告、导出或人工确认问题。','完成表示通过这组完整性判断，不保证项目没有其他问题。确认数可以仍为零。','status = completed'],
+part:['任务终态 · 部分覆盖','报告可查看、导出，也能人工确认。查看部分覆盖原因，分清是主动限定范围，还是有未完成的记录。','按公开报告读取口径，即使所有计划工作都做完，快速档或限定范围也会进入这个状态。','status = partial'],
+records:['来自第 2 阶段','审查单元返回后，问题按候选项处理，企业规范按文件、行段、条款处理。图上两条路径可以同时发生。','候选问题为零不代表规范偏差也为零。下方规范路径仍然需要记录。','findings.json · standards-results.jsonl'],
+verify:['问题 · 第 3 阶段','独立审查者对照证据、反证和缺失事实，给这一条候选问题形成结论。','这里决定模型结论。用户之后在页面上的确认属于另一个独立字段。','verdict'],
+accepted:['问题结论 · 静态确认','源码证据足以支持结论，按报告结构计入发现问题数和静态确认分级统计。','首次进入报告时仍是待人工确认。','verdict = static_confirmed'],
+pending:['问题结论 · 待验证','现有材料缺少必要事实，记录中保留待补证据。该条计入发现问题数。','不会仅因此暂停整个任务。也不计入静态确认的等级统计。','verdict = needs_validation'],
+rejected:['问题结论 · 已排除','证据不支持原结论，保留排除理由。','不计入发现问题数，不能从确认接口转为人工已确认。','verdict = rejected'],
+manual:['报告交付后 · 待人工确认','静态确认和待验证两类都计入发现问题数。只有已经交付的 completed 或 partial 报告可以操作人工确认。','没有人点击确认时，此项可以一直保持待人工确认，不影响任务终态。','review_status = pending_manual_review'],
+confirmed:['报告交付后 · 人工已确认','用户确认后，已确认问题数更新。原来的判定字段保持不变。','撤销后回到待人工确认。人工确认不能替代规范独立复核。','review_status = confirmed'],
+rulecheck:['企业规范 · 行段判定','每个文本行段需要覆盖本次的 10 条规范。缺少判定记为待判。偏差和缺失事实另需独立复核。','例如 420 行分成 400 行与 20 行两段。后一段少 1 条判定时，规则判定是 19/20，完成行数是 400/420。','checks · status'],
+pass:['规范 · 已有普通判定','该条款满足要求，或对当前行段不适用。保留判定。','同一行段如果有其他偏差或存疑条款，仍需独立复核。','pass / not_applicable'],
+second:['规范 · 需要独立复核','某条款有偏差或缺失事实时，另一个审查者复核这一行段。记录需要同时具备审查者、复核者，且两者不同。','即使没有对应的候选问题也需要复核。缺复核时，记录可以仍在明细里，覆盖同时标作不完整。','agent_id ≠ verified_by'],
+undone:['规范 · 待判定','条款尚未填写或标为待判。该段没有完成全部规则判定。','未判定不能算成合规。报告读取时，待判数量大于零会影响覆盖判断。','status = pending'],
+standards:['规范 · 单独汇总','规范偏差按具体偏差记录计数。存疑项保留缺失事实，未必产生偏差计数。','有偏差不等于覆盖不完整。只要判定及必要复核齐全，该项可以完成。','standards.deviations · issues'],
+gaps:['规范 · 覆盖不完整','有待判项、缺少独立复核或文件覆盖有缺口，都会影响最终覆盖判断。','待判数和缺口列表是不同字段。即使条款都判完了，复核不全依然可能是部分覆盖。','standards.pending · standards.gaps'],
+unit:['台账 · 建立计划','主 Agent 建立具备唯一编号的审查单元。计划路径说明要看什么，不能直接计为已审。','这里按台账字段说明典型变化。报告读取器检查最终快照，不会强制执行每一次状态跳转。','status = planned'],
+working:['台账 · 审查中','单元开始处理，实际阅读的路径会单独记录。多个单元可以处于不同状态。','若直到形成报告仍在进行中，台账存在未决单元。','status = in_progress'],
+resolved:['台账 · 有结论','已覆盖、有候选项、不适用这三种状态，本身并不触发台账缺口。','有候选项描述单元产出。具体候选是否成立要看问题结论。三种状态都还需检查未决事项。','covered / candidate / not_applicable'],
+open:['台账 · 未完成或受限','出报告时，计划中、进行中、受阻、延期、范围外的单元会被列为未决。台账为空也会导致部分覆盖。','范围外和不适用在这里处理不同。前者影响完整性，后者本身不触发缺口。','planned / in_progress / blocked / deferred / out_of_scope'],
+hasgap:['台账 · 核对未决事项','即使单元已记录结论，只要 unresolved 列表仍有内容，它也会被列为未决。','必须核对整份台账。单个单元没有未决事项，不能代表其他单元也是如此。','coverage.unresolved'],
+notready:['台账 · 未通过完整性判断','台账为空，或至少一个单元有未决状态或未决事项。','当最终报告可以接收时，这属于部分覆盖的原因。无法接收报告则要回到任务状态图判断。','partial_reasons'],
+rest:['报告 · 其余条件','整份台账通过后，还要满足运行状态完整、非快速且未限定范围、企业规范有文本记录且无待判项或缺口。','这里逐项展开同一次完整性判断，实际读取时可能一次列出多个原因。','run_status · profile · scope_paths · standards'],
+complete:['台账和其他条件已满足','后台可以把该报告归为完成。','人工确认属于报告交付之后的操作。','status = completed'],
+partial:['至少有一项不满足','报告可用，同时列出部分覆盖原因。','可继续查看明细和人工确认，不会因确认操作改变覆盖状态。','status = partial']
+};
+
+</script>
+<script>
+(()=>{
+'use strict';
+const $=id=>document.getElementById(id);
+const names={skill:'主 Agent 加载 Skill',plan:'01 架构与范围',read:'02 覆盖与规范',review:'03 候选复核',merge:'04 结果整理',profile:'审计档位判断',check:'05 记录复核',report:'06 报告交付',final:'后端判断任务终态',endtest:'能否接收最终报告？',gap:'覆盖是否完整？',unit:'计划中',working:'进行中',running:'运行中',fail:'任务失败',done:'任务完成',part:'部分覆盖',partial:'部分覆盖',complete:'任务完成',verify:'候选问题的证据如何？',rulecheck:'企业规范条款判定如何？',hasgap:'是否还有未决事项？',rest:'其他完整条件是否都满足？'};
+const links={
+ plan:[['ledger/unit','查看单元台账']],read:[['items/records','问题和规范如何分开记录'],['ledger/working','查看单元状态']],review:[['items/verify','查看问题判定'],['items/second','查看规范独立复核']],merge:[['ledger/hasgap','核对覆盖缺口']],report:[['items/records','查看报告的两类记录']],
+ skill:[['job/running','查看任务状态']],profile:[['job/gap','档位如何影响终态']],gap:[['ledger/unit','查看台账判定'],['items/gaps','查看规范缺口']],done:[['items/manual','看人工确认流程']],part:[['ledger/open','查看台账缺口'],['items/manual','看人工确认流程']],fail:[['job/access','回到任务起点']],lost:[['job/running','看运行状态']],
+ records:[['phases/read','回到第 2 阶段']],verify:[['phases/review','回到第 3 阶段']],rulecheck:[['phases/read','回到第 2 阶段']],second:[['phases/review','回到第 3 阶段']],rejected:[['phases/merge','回到结果整理']],confirmed:[['job/done','查看任务完成的条件']],standards:[['phases/merge','回到结果整理']],gaps:[['job/gap','看如何影响覆盖']],resolved:[['items/verify','查看候选记录']],rest:[['items/rulecheck','查看规范判定']],complete:[['job/done','查看任务终态']],partial:[['job/part','查看任务终态']]
+};
+const cond={
+'skill-plan':'读取流程规则，确定本次档位','plan-read':'已有可委派的审查单元','read-review':'发现候选问题、规范偏差或缺失事实','read-merge':'审查收尾且无待复核项','read-read':'仍有单元待审，继续处理','review-merge':'收齐相关复核结论并梳理未决事项','merge-profile':'结果已整理，按已选档位处理','profile-check':'标准或深度档，需单独复核记录','profile-report':'快速档，已合并完成两类复核','check-report':'最终记录和结论一致','check-check':'结论发生实质变化，需要再核对','report-final':'主会话提交产物',
+'access-submit':'授权有效','access-retry':'登录链接过期或取消授权','submit-running':'校验通过，后端受理并开始执行','submit-invalid':'文件校验未通过','running-lost':'Web 服务重启','running-endtest':'执行已结束，检查能否交付','lost-running':'原会话仍在，恢复监督','lost-endtest':'查不到原会话，核对已有产物','endtest-fail':'明确失败或等待结束仍无有效报告','endtest-gap':'已有可接收的最终报告','gap-done':'完整条件全部满足','gap-part':'至少一项条件不满足',
+'records-verify':'有候选问题，查看问题线','records-rulecheck':'每个文本行段都要走规范线','verify-pending':'关键事实不足','verify-rejected':'证据推翻结论','verify-accepted':'现有源码证据足够','accepted-manual':'报告已交付，纳入发现问题数','pending-manual':'报告已交付，保留待验证项','manual-confirmed':'用户点击确认','confirmed-manual':'用户撤销确认','rulecheck-pass':'已判合规或不适用','rulecheck-second':'发现偏差或有缺失事实','rulecheck-undone':'判定缺少或为 pending','pass-standards':'归入条款统计','second-standards':'已由另一名审查者复核','second-gaps':'交付时仍缺少独立复核','undone-gaps':'交付时仍未补齐判定',
+'unit-working':'单元开始审查','unit-open':'形成报告时仍在计划中','working-resolved':'形成已覆盖、有候选或不适用的结论','working-open':'仍在处理、受阻、延期或范围外','open-notready':'台账为空或有任一未完成单元','resolved-hasgap':'继续检查该单元的未决事项','hasgap-notready':'任一单元的未决列表非空','hasgap-rest':'所有单元都满足台账条件','notready-partial':'有效报告中列明台账缺口','rest-partial':'其他条件至少一项不满足','rest-complete':'其他条件也全部满足'
+};
+let bid='',nid='',scale=1,ratio=1,historyStack=[];
+const narrow=()=>matchMedia('(max-width:700px) and (orientation:portrait)').matches;
+const boards=Object.entries(sheets),nodeName=(board,id)=>names[id]||graph[board].nodes[id].title.replace(/\n/g,'');
+const valid=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+function route(){const [a,z]=location.hash.slice(1).split('/');const id=valid(graph,a)?a:'phases';return [id,z&&valid(graph[id].nodes,z)?z:'']}
+function go(path){const before=bid+(nid?'/'+nid:'');if(before===path){if(nid==='read'||nid==='check'){$('note').textContent=nid==='read'?'本轮仍有单元未结束，继续第 2 阶段。已返回的记录可同时交给第 3 阶段。':'相关记录仍需核对，暂留第 5 阶段。核对一致以后再进入报告交付。';$('detail').scrollTop=0}center(true);return}if(!path.includes('/')&&narrow())path+='/'+sheets[path][1];historyStack.push(before);location.hash=path}
+function reset(board){historyStack=[];location.hash=board}
+function anchor(route,label,cls){const el=document.createElement('a');el.href='#'+route;el.className=cls;el.textContent=label;el.addEventListener('click',e=>{if(e.ctrlKey||e.metaKey||e.shiftKey)return;e.preventDefault();go(route)});return el}
+for(const [id,[label]] of boards){
+ const el=anchor(id,label,'tab');el.id='tab-'+id;const n=document.createElement('span');n.textContent=String(graph[id].idx).padStart(2,'0');el.prepend(n);$('tabs').append(el)
+}
+function size(){
+ if(!bid)return;
+ const a=$('space'),size=2*parseFloat(getComputedStyle(a).paddingLeft),w=a.clientWidth-size,h=a.clientHeight-size;
+ const width=Math.max(1,Math.min(w,h*ratio))*scale;
+ $('sheet').style.width=width+'px';$('sheet').style.height=(width/ratio)+'px';
+ $('fit').textContent=scale===1?'适应窗口':Math.round(scale*100)+'%';
+ $('minus').disabled=scale<=1;$('plus').disabled=scale>=4
+}
+function center(move=false){
+ const a=$('space'),sel=$('spot-'+nid);
+ if(sel&&move){const b=sel.getBoundingClientRect(),p=a.getBoundingClientRect();a.scrollBy({top:b.top-p.top+b.height/2-p.height/2,left:b.left-p.left+b.width/2-p.width/2,behavior:'instant'})}
+ else if(!nid){a.scrollTo({top:Math.max(0,(a.scrollHeight-a.clientHeight)/2),left:Math.max(0,(a.scrollWidth-a.clientWidth)/2),behavior:'instant'})}
+}
+function zoom(s){scale=Math.max(1,Math.min(4,s));size();center(true)}
+function paint(){
+ const [board,id]=route(),g=graph[board],newBoard=bid!==board;
+ bid=board;nid=id;
+ $('detail').hidden=!id;
+ if(newBoard){
+ const root='SecLens-1.0-'+bid,[x0,y0,x1,y1]=g.bounds,w=x1-x0+66,h=y1-y0+66;
+ ratio=w/h;scale=1;$('paper').alt='SecLens 1.0 '+g.title;$('paper').src=root+'.png';
+ for(const [a,x] of Object.entries({source:'excalidraw',xfile:'excalidraw',png:'png',svg:'svg'}))$(a).href=root+'.'+x;
+ $('which').textContent='图 '+g.idx+'　'+g.title;
+ $('hotspot').replaceChildren();
+ for(const n of Object.values(g.nodes)){
+  const el=document.createElement('button');el.type='button';el.className='hot';el.id='spot-'+n.id;
+  Object.assign(el.style,{left:(n.x-x0+33)*100/w+'%',top:(n.y-y0+33)*100/h+'%',width:n.w*100/w+'%',height:n.h*100/h+'%'});
+  el.setAttribute('aria-label',nodeName(bid,n.id));el.setAttribute('aria-controls','detail');el.title='查看'+nodeName(bid,n.id)+'的转换条件';
+  el.onclick=()=>go(board+'/'+n.id);$('hotspot').append(el)
+ }
+ for(const [i] of boards){if(i===bid)$('tab-'+i).setAttribute('aria-current','page');else $('tab-'+i).removeAttribute('aria-current')}
+ }
+ for(const n of Object.values(g.nodes)){const s=$('spot-'+n.id);s.classList.toggle('selected',n.id===id);s.setAttribute('aria-pressed',String(n.id===id))}
+ document.title=(id?nodeName(board,id):g.title)+' · SecLens 1.0';
+ $('tip').textContent=id?'选择右侧的条件继续，或点击其他节点。':'点击节点看转换条件。'+sheets[board][2];
+ if(id){
+ const quickRun=['job/endtest','job/gap','job/part','phases/final','phases/report'].includes(board+'/'+id) && historyStack.some((step,index)=>step==='phases/profile' && (historyStack[index+1]||(board+'/'+id))==='phases/report') && !historyStack.slice(historyStack.lastIndexOf('phases/profile')).some(x=>x==='job/access'||x==='job/submit'||x==='phases/skill'||x==='phases/check');
+ const [owner,desc,remark,field]=info[id];$('name').textContent=nodeName(board,id);$('owner').textContent=owner;$('field').textContent=field;$('how').textContent=desc;$('note').textContent=remark;
+ if(quickRun && id==='gap')$('note').textContent='你刚才走的是快速档。按报告读取口径，快速档本身就是范围限制，因此只能进入部分覆盖。';
+ const list=g.connections.filter(r=>r.a===id && !(quickRun && id==='gap' && r.z==='done')).map(({a,z,caption})=>[board+'/'+z,cond[a+'-'+z]||caption]);
+ if(id==='running'){list.unshift(['phases/skill','展开运行中主会话的内部流程']);list.push(['job/fail','执行明确失败，或取消被记录为失败'])}
+ if(id==='final')list.push(['job/endtest','转入任务终态判断']);
+ $('when').hidden=!list.length;$('branches').replaceChildren();
+ for(const [dest,label] of list){
+  const [destboard,destid]=dest.split('/'),a=anchor(dest,'','branch'),s=document.createElement('span'),b=document.createElement('b');
+  s.textContent=label;b.textContent=(destid===id?'↻ 继续 · ':'→ ')+nodeName(destboard,destid);a.append(s,b);$('branches').append(a)
+ }
+ $('moreLabel').hidden=!links[id];$('related').replaceChildren();for(const [dest,label] of (links[id]||[]))$('related').append(anchor(dest,label+' ↗',''));
+ $('back').disabled=!historyStack.length;$('detail').scrollTop=0;
+ }
+ size();center(true);
+}
+$('back').onclick=()=>{let p=historyStack.pop();if(p)location.hash=p};
+$('start').onclick=()=>go('job/access');$('first').onclick=()=>go(bid+'/'+sheets[bid][1]);
+$('download').onclick=()=>$('files').showModal();$('guide').onclick=()=>$('help').showModal();
+$('hide').onclick=()=>reset(bid);$('fit').onclick=()=>zoom(1);$('plus').onclick=()=>zoom(scale+.5);$('minus').onclick=()=>zoom(scale-.5);
+document.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))return;if(e.key==='Escape'&&nid)reset(bid)});
+for(const d of document.querySelectorAll('dialog'))d.addEventListener('click',e=>{if(e.target===d){const rect=d.getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)d.close()}});
+if(narrow()&&!location.hash)history.replaceState(null,'','#phases/skill');
+window.addEventListener('hashchange',paint);paint();
+new ResizeObserver(()=>{size();if(nid)center(true)}).observe($('space'));
+})();
+
+</script>
+</body></html>
